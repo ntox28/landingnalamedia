@@ -16,7 +16,7 @@ type PrintAppTabId =
 
 // URL portal pendaftaran sementara & link kembali ke beranda utama
 const APP_REGISTER_URL = "https://app.nalamedia.com/register";
-const APP_LOGIN_URL = "https://nalamedia.com/login";
+const APP_LOGIN_URL = "https://app.nalamedia.com/login";
 const DEVELOPER_WA_NUMBER = "6282247770012";
 
 interface MaterialOption {
