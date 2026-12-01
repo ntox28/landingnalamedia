@@ -1,7 +1,13 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, type MouseEvent } from "react";
+import { AppRoute } from "../types";
 import LucideIcon from "./LucideIcon";
 
-export default function Header() {
+interface HeaderProps {
+  currentRoute: AppRoute;
+  onNavigate: (route: AppRoute, hash?: string) => void;
+}
+
+export default function Header({ currentRoute, onNavigate }: HeaderProps) {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -13,15 +19,31 @@ export default function Header() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  const menuItems = [
-    { label: "Portofolio", href: "#portofolio" },
-    { label: "Layanan", href: "#layanan" },
-    { label: "Keunggulan", href: "#keunggulan" },
-    { label: "Cara Pesan", href: "#cara-pesan" },
-    { label: "Lokasi", href: "#lokasi" }
+  const homeMenuItems = [
+    { label: "Portofolio", hash: "#portofolio" },
+    { label: "Layanan", hash: "#layanan" },
+    { label: "Cara Pesan", hash: "#cara-pesan" },
+    { label: "Lokasi", hash: "#lokasi" },
   ];
 
   const waLink = "https://wa.me/6281398727722?text=Halo%20Nala%20Media%2C%20saya%20ingin%20konsultasi%20mengenai%20produk%20cetak%20digital.%20Bisa%20dibantu%3F";
+
+  const handleHomeSectionClick = (e: MouseEvent<HTMLAnchorElement>, hash: string) => {
+    e.preventDefault();
+    setMobileMenuOpen(false);
+    onNavigate("home", hash);
+  };
+
+  const handleLogoClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    setMobileMenuOpen(false);
+    onNavigate("home");
+  };
+
+  const handleSaasClick = () => {
+    setMobileMenuOpen(false);
+    onNavigate("saas");
+  };
 
   return (
     <>
@@ -35,15 +57,20 @@ export default function Header() {
 
       <header
         className={`fixed top-[4px] left-0 right-0 z-40 transition-all duration-300 ${
-          isScrolled
+          isScrolled || currentRoute !== "home"
             ? "bg-white/95 backdrop-blur-md shadow-lg py-3.5 border-b border-slate-100"
             : "bg-transparent py-5"
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-6">
             {/* Logo Brand */}
-            <a href="#" className="flex items-center gap-3 group" id="nav-logo">
+            <a
+              href="/"
+              onClick={handleLogoClick}
+              className="flex items-center gap-3 group shrink-0"
+              id="nav-logo"
+            >
               {/* Geometric Balance Color Bars */}
               <div className="flex gap-0.5 shrink-0">
                 <div className="w-2 sm:w-2.5 h-7 sm:h-8 bg-cmyk-cyan"></div>
@@ -52,81 +79,105 @@ export default function Header() {
                 <div className="w-2 sm:w-2.5 h-7 sm:h-8 bg-cmyk-key"></div>
               </div>
               <div className="flex flex-col">
-                <span className="font-display font-black text-lg sm:text-xl tracking-tighter text-slate-900 leading-none flex items-center">
+                <span className="font-display font-black text-lg sm:text-xl tracking-tighter text-slate-900 leading-none flex items-center whitespace-nowrap">
                   NALA MEDIA
                 </span>
-                <span className="text-[8px] sm:text-[9px] font-mono tracking-[0.2em] text-slate-400 uppercase font-bold leading-none mt-1">
+                <span className="text-[8px] sm:text-[9px] font-mono tracking-[0.2em] text-slate-400 uppercase font-bold leading-none mt-1 whitespace-nowrap">
                   DIGITAL PRINTING
                 </span>
               </div>
             </a>
 
             {/* Desktop Navigation */}
-            <nav className="hidden lg:flex items-center gap-6">
-              {menuItems.map((item, index) => (
+            <nav className="hidden lg:flex items-center gap-6" aria-label="Navigasi Utama">
+              {homeMenuItems.map((item, index) => (
                 <a
                   key={index}
-                  href={item.href}
-                  className="font-medium text-slate-600 hover:text-cmyk-magenta text-xs sm:text-sm transition-colors relative py-1 after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-cmyk-magenta after:transform after:scale-x-0 hover:after:scale-x-100 after:transition-transform after:duration-200"
+                  href={`/${item.hash}`}
+                  onClick={(e) => handleHomeSectionClick(e, item.hash)}
+                  className="font-medium text-slate-600 hover:text-cmyk-magenta text-xs sm:text-sm transition-colors relative py-1 whitespace-nowrap shrink-0 after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-cmyk-magenta after:transform after:scale-x-0 hover:after:scale-x-100 after:transition-transform after:duration-200"
                   id={`nav-item-${item.label.toLowerCase().replace(/\s+/g, "-")}`}
                 >
                   {item.label}
                 </a>
               ))}
+              <button
+                type="button"
+                onClick={handleSaasClick}
+                className={`font-semibold text-xs sm:text-sm transition-colors relative py-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                  currentRoute === "saas"
+                    ? "text-cmyk-magenta after:scale-x-100"
+                    : "text-slate-900 hover:text-cmyk-magenta after:scale-x-0 hover:after:scale-x-100"
+                } after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-cmyk-magenta after:transform after:transition-transform after:duration-200`}
+                id="nav-item-aplikasi-digital-printing"
+              >
+                Aplikasi Digital Printing
+              </button>
             </nav>
 
-            <div className="flex items-center gap-4 sm:gap-6">
-              {/* Production Center Info (Geometric Balance Detail) */}
-              <div className="hidden sm:flex flex-col items-end">
+            <div className="flex items-center gap-4 sm:gap-5 shrink-0">
+              {/* Production Center Info */}
+              <div className="hidden xl:flex flex-col items-end">
                 <span className="text-[9px] uppercase tracking-widest text-slate-400 font-bold">Pusat Produksi</span>
-                <span className="text-xs font-semibold text-slate-800">Jl. M.Yamin Cerbonan, Karanganyar</span>
+                <span className="text-xs font-semibold text-slate-800 whitespace-nowrap">Jl. M.Yamin Cerbonan, Karanganyar</span>
               </div>
-              <div className="hidden sm:block h-6 w-px bg-slate-200"></div>
+              <div className="hidden xl:block h-6 w-px bg-slate-200"></div>
 
-              {/* CTA Button */}
+              {/* Primary CTA Button */}
               <div className="hidden sm:flex items-center">
                 <a
                   href={waLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-bold text-white bg-cmyk-magenta hover:bg-cmyk-magenta-hover transition-all duration-300 shadow-md hover:shadow-lg shadow-rose-200/50 hover:-translate-y-0.5 active:translate-y-0"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-bold text-white bg-cmyk-magenta hover:bg-cmyk-magenta-hover transition-all duration-300 shadow-md hover:shadow-lg shadow-rose-200/50 hover:-translate-y-0.5 active:translate-y-0 whitespace-nowrap shrink-0"
                   id="header-cta"
                 >
                   <span>WhatsApp Chat</span>
                   <LucideIcon name="Send" size={14} />
                 </a>
               </div>
-            </div>
 
-            {/* Mobile Menu Toggle Button */}
-            <div className="flex md:hidden items-center">
-              <button
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="p-2 text-slate-700 hover:text-cmyk-magenta transition focus:outline-none"
-                aria-label="Toggle Menu"
-                id="mobile-menu-toggle"
-              >
-                <LucideIcon name={mobileMenuOpen ? "X" : "Menu"} size={24} />
-              </button>
+              {/* Mobile / Tablet Menu Toggle Button */}
+              <div className="flex lg:hidden items-center">
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                  className="p-2 text-slate-700 hover:text-cmyk-magenta transition focus:outline-none"
+                  aria-label="Toggle Menu"
+                  id="mobile-menu-toggle"
+                >
+                  <LucideIcon name={mobileMenuOpen ? "X" : "Menu"} size={24} />
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Mobile Navigation Drawer */}
+        {/* Mobile & Tablet Navigation Drawer */}
         {mobileMenuOpen && (
-          <div className="md:hidden bg-white/95 backdrop-blur-md border-b border-slate-100 absolute top-full left-0 right-0 py-4 shadow-xl animate-fade-in">
-            <div className="px-4 space-y-3 flex flex-col">
-              {menuItems.map((item, index) => (
+          <div className="lg:hidden bg-white/95 backdrop-blur-md border-b border-slate-100 absolute top-full left-0 right-0 py-4 shadow-xl animate-fade-in">
+            <div className="px-4 space-y-2 flex flex-col">
+              {homeMenuItems.map((item, index) => (
                 <a
                   key={index}
-                  href={item.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="font-semibold text-slate-700 hover:text-cmyk-magenta text-base py-2 transition-colors border-b border-slate-50 last:border-none"
+                  href={`/${item.hash}`}
+                  onClick={(e) => handleHomeSectionClick(e, item.hash)}
+                  className="font-semibold text-slate-700 hover:text-cmyk-magenta text-base py-2.5 transition-colors border-b border-slate-100"
                   id={`mobile-nav-${item.label.toLowerCase().replace(/\s+/g, "-")}`}
                 >
                   {item.label}
                 </a>
               ))}
+              <button
+                type="button"
+                onClick={handleSaasClick}
+                className={`text-left font-bold text-base py-2.5 transition-colors border-b border-slate-100 ${
+                  currentRoute === "saas" ? "text-cmyk-magenta" : "text-slate-900 hover:text-cmyk-magenta"
+                }`}
+                id="mobile-nav-aplikasi-digital-printing"
+              >
+                Aplikasi Digital Printing
+              </button>
               <div className="pt-2">
                 <a
                   href={waLink}

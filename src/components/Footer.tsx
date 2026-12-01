@@ -1,9 +1,15 @@
+import type { MouseEvent } from "react";
+import { AppRoute } from "../types";
 import LucideIcon from "./LucideIcon";
 import heroImage from "../assets/images/Hero_Nala.png";
 import stickersImage from "../assets/images/nala_stickers_labels_1784167983123.jpg";
 import acrylicImage from "../assets/images/nala_acrylic_sign_1784167996129.jpg";
 
-export default function Footer() {
+interface FooterProps {
+  onNavigate: (route: AppRoute, hash?: string) => void;
+}
+
+export default function Footer({ onNavigate }: FooterProps) {
   const currentYear = new Date().getFullYear();
   const mapDirectionsUrl = "https://maps.app.goo.gl/KfAzzaKbonuJsxMT9";
   const waLink = "https://wa.me/6281398727722?text=Halo%20Nala%20Media%2C%20saya%20ingin%20bertanya%20mengenai%20layanan%20cetak.%20Bisa%20dibantu%3F";
@@ -15,6 +21,11 @@ export default function Footer() {
     { name: "Google Maps", icon: "MapPin", url: mapDirectionsUrl }
   ];
 
+  const handleHomeLink = (e: MouseEvent<HTMLAnchorElement>, hash?: string) => {
+    e.preventDefault();
+    onNavigate("home", hash);
+  };
+
   return (
     <footer className="bg-slate-900 text-slate-400 border-t border-slate-800 relative">
       {/* Portfolio & Contact Strip (Geometric Balance Design) */}
@@ -25,7 +36,6 @@ export default function Footer() {
         </div>
         <div className="flex-1 flex flex-col sm:flex-row overflow-hidden min-h-[140px]">
           <div className="flex-1 min-h-[120px] bg-slate-800 border-b sm:border-b-0 sm:border-r border-slate-800 relative group overflow-hidden">
-            {/* Real placeholder or styled background with graphic overlays */}
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent z-10"></div>
             <img src={heroImage} alt="Event Banner" className="absolute inset-0 w-full h-full object-cover opacity-60 group-hover:scale-105 transition-transform duration-500" />
             <div className="absolute inset-0 flex items-end p-4 z-20">
@@ -107,19 +117,29 @@ export default function Footer() {
             </h4>
             <ul className="space-y-2.5 text-xs sm:text-sm">
               <li>
-                <a href="#portofolio" className="hover:text-cmyk-magenta transition-colors" id="footer-link-portfolio">Portofolio Hasil Cetak</a>
+                <a href="/#portofolio" onClick={(e) => handleHomeLink(e, "#portofolio")} className="hover:text-cmyk-magenta transition-colors" id="footer-link-portfolio">Portofolio Hasil Cetak</a>
               </li>
               <li>
-                <a href="#layanan" className="hover:text-cmyk-magenta transition-colors" id="footer-link-services">Layanan & Produk</a>
+                <a href="/#layanan" onClick={(e) => handleHomeLink(e, "#layanan")} className="hover:text-cmyk-magenta transition-colors" id="footer-link-services">Layanan &amp; Produk</a>
               </li>
               <li>
-                <a href="#keunggulan" className="hover:text-cmyk-magenta transition-colors" id="footer-link-benefits">Mengapa Memilih Kami</a>
+                <a href="/#keunggulan" onClick={(e) => handleHomeLink(e, "#keunggulan")} className="hover:text-cmyk-magenta transition-colors" id="footer-link-benefits">Mengapa Memilih Kami</a>
               </li>
               <li>
-                <a href="#cara-pesan" className="hover:text-cmyk-magenta transition-colors" id="footer-link-howto">Cara Pemesanan Kilat</a>
+                <a href="/#cara-pesan" onClick={(e) => handleHomeLink(e, "#cara-pesan")} className="hover:text-cmyk-magenta transition-colors" id="footer-link-howto">Cara Pemesanan Kilat</a>
               </li>
               <li>
-                <a href="#lokasi" className="hover:text-cmyk-magenta transition-colors" id="footer-link-location">Lokasi & Jam Kerja</a>
+                <a href="/#lokasi" onClick={(e) => handleHomeLink(e, "#lokasi")} className="hover:text-cmyk-magenta transition-colors" id="footer-link-location">Lokasi &amp; Jam Kerja</a>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate("saas")}
+                  className="text-white font-semibold hover:text-cmyk-cyan transition-colors text-left"
+                  id="footer-link-aplikasi"
+                >
+                  Aplikasi Digital Printing →
+                </button>
               </li>
             </ul>
           </div>
@@ -157,13 +177,39 @@ export default function Footer() {
 
         </div>
 
-        {/* Footer Bottom copyright details */}
+        {/* Footer Bottom copyright & legal links */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono">
           <p>© {currentYear} Nala Media Digital Printing. All Rights Reserved.</p>
-          <div className="flex gap-4">
-            <span>Designed in CMYK Slate</span>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <button
+              type="button"
+              onClick={() => onNavigate("privacy")}
+              className="hover:text-white transition-colors"
+              id="footer-link-privacy"
+            >
+              Kebijakan Privasi
+            </button>
             <span className="text-slate-700">|</span>
-            <a href="#" className="hover:text-white transition-colors" id="footer-back-to-top">Back to Top ↑</a>
+            <button
+              type="button"
+              onClick={() => onNavigate("terms")}
+              className="hover:text-white transition-colors"
+              id="footer-link-terms"
+            >
+              Syarat &amp; Ketentuan
+            </button>
+            <span className="text-slate-700">|</span>
+            <a
+              href="/#"
+              onClick={(e) => {
+                e.preventDefault();
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              className="hover:text-white transition-colors"
+              id="footer-back-to-top"
+            >
+              Back to Top ↑
+            </a>
           </div>
         </div>
 

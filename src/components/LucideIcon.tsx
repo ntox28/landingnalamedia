@@ -31,7 +31,23 @@ import {
   Menu,
   Send,
   ShieldCheck,
-  Check
+  Check,
+  LayoutDashboard,
+  FileCheck2,
+  BarChart3,
+  Grid,
+  Lock,
+  FileText,
+  UserPlus,
+  LogIn,
+  ArrowLeft,
+  Calculator,
+  PackageCheck,
+  TrendingUp,
+  Maximize2,
+  Receipt,
+  BookOpen,
+  AlertCircle
 } from "lucide-react";
 
 interface LucideIconProps {
@@ -108,6 +124,38 @@ export default function LucideIcon({ name, className = "", size = 24 }: LucideIc
       return <ShieldCheck className={className} size={size} />;
     case "Check":
       return <Check className={className} size={size} />;
+    case "LayoutDashboard":
+      return <LayoutDashboard className={className} size={size} />;
+    case "FileCheck2":
+      return <FileCheck2 className={className} size={size} />;
+    case "BarChart3":
+      return <BarChart3 className={className} size={size} />;
+    case "Grid":
+      return <Grid className={className} size={size} />;
+    case "Lock":
+      return <Lock className={className} size={size} />;
+    case "FileText":
+      return <FileText className={className} size={size} />;
+    case "UserPlus":
+      return <UserPlus className={className} size={size} />;
+    case "LogIn":
+      return <LogIn className={className} size={size} />;
+    case "ArrowLeft":
+      return <ArrowLeft className={className} size={size} />;
+    case "Calculator":
+      return <Calculator className={className} size={size} />;
+    case "PackageCheck":
+      return <PackageCheck className={className} size={size} />;
+    case "TrendingUp":
+      return <TrendingUp className={className} size={size} />;
+    case "Maximize2":
+      return <Maximize2 className={className} size={size} />;
+    case "Receipt":
+      return <Receipt className={className} size={size} />;
+    case "BookOpen":
+      return <BookOpen className={className} size={size} />;
+    case "AlertCircle":
+      return <AlertCircle className={className} size={size} />;
     default:
       return <Printer className={className} size={size} />;
   }

@@ -37,3 +37,6 @@ export interface BenefitItem {
   description: string;
   iconName: string;
 }
+
+export type AppRoute = "home" | "saas" | "privacy" | "terms";
+
