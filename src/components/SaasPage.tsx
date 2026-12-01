@@ -15,8 +15,8 @@ type PrintAppTabId =
   | "layout-otomatis";
 
 // URL portal pendaftaran sementara & link kembali ke beranda utama
-const APP_REGISTER_URL = "https://lava-ten.vercel.app/register";
-const APP_LOGIN_URL = "https://nalamedia.com/";
+const APP_REGISTER_URL = "https://app.nalamedia.com/register";
+const APP_LOGIN_URL = "https://nalamedia.com/login";
 const DEVELOPER_WA_NUMBER = "6282247770012";
 
 interface MaterialOption {
