@@ -13,19 +13,48 @@ import Footer from "./components/Footer";
 import FloatingWhatsApp from "./components/FloatingWhatsApp";
 import SaasPage from "./components/SaasPage";
 import LegalPage from "./components/LegalPage";
+import OrderTrackingPage from "./components/OrderTrackingPage";
 
-function getRouteFromPathname(pathname: string): AppRoute {
-  const normalized = pathname.replace(/\/+$/, "") || "/";
-  if (normalized === "/aplikasi" || normalized === "/saas") return "saas";
-  if (normalized === "/privasi" || normalized === "/privacy-policy") return "privacy";
-  if (normalized === "/syarat-ketentuan" || normalized === "/terms") return "terms";
-  return "home";
+interface ParsedLocation {
+  route: AppRoute;
+  tenantSlug: string | null;
 }
 
-function getPathnameForRoute(route: AppRoute): string {
+function parseLocationFromPathname(pathname: string): ParsedLocation {
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  if (normalized === "/aplikasi" || normalized === "/saas") {
+    return { route: "saas", tenantSlug: null };
+  }
+  if (normalized === "/cek-order" || normalized === "/track") {
+    return { route: "track", tenantSlug: null };
+  }
+  const trackMatch = /^\/track\/([^/]+)$/.exec(normalized);
+  if (trackMatch) {
+    try {
+      const decoded = decodeURIComponent(trackMatch[1]).trim().slice(0, 120);
+      return { route: "track", tenantSlug: decoded || null };
+    } catch {
+      return { route: "track", tenantSlug: trackMatch[1].trim().slice(0, 120) || null };
+    }
+  }
+  if (normalized === "/privasi" || normalized === "/privacy-policy") {
+    return { route: "privacy", tenantSlug: null };
+  }
+  if (normalized === "/syarat-ketentuan" || normalized === "/terms") {
+    return { route: "terms", tenantSlug: null };
+  }
+  return { route: "home", tenantSlug: null };
+}
+
+function getPathnameForRoute(route: AppRoute, tenantSlug?: string | null): string {
   switch (route) {
     case "saas":
       return "/aplikasi";
+    case "track":
+      if (tenantSlug && tenantSlug.trim()) {
+        return `/track/${encodeURIComponent(tenantSlug.trim())}`;
+      }
+      return "/cek-order";
     case "privacy":
       return "/privasi";
     case "terms":
@@ -36,39 +65,45 @@ function getPathnameForRoute(route: AppRoute): string {
 }
 
 export default function App() {
-  const [currentRoute, setCurrentRoute] = useState<AppRoute>(() =>
-    getRouteFromPathname(window.location.pathname)
+  const [locationState, setLocationState] = useState<ParsedLocation>(() =>
+    parseLocationFromPathname(window.location.pathname)
   );
+  const { route: currentRoute, tenantSlug } = locationState;
 
   useEffect(() => {
     const handlePopState = () => {
-      setCurrentRoute(getRouteFromPathname(window.location.pathname));
+      setLocationState(parseLocationFromPathname(window.location.pathname));
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
 
-  const handleNavigate = useCallback((route: AppRoute, hash?: string) => {
-    const targetPath = getPathnameForRoute(route);
-    const nextUrl = hash ? `${targetPath}${hash}` : targetPath;
+  const handleNavigate = useCallback(
+    (route: AppRoute, hash?: string, nextTenantSlug?: string | null) => {
+      const resolvedTenantSlug =
+        route === "track" ? nextTenantSlug ?? null : null;
+      const targetPath = getPathnameForRoute(route, resolvedTenantSlug);
+      const nextUrl = hash ? `${targetPath}${hash}` : targetPath;
 
-    if (`${window.location.pathname}${window.location.hash}` !== nextUrl) {
-      window.history.pushState({}, "", nextUrl);
-    }
+      if (`${window.location.pathname}${window.location.hash}` !== nextUrl) {
+        window.history.pushState({}, "", nextUrl);
+      }
 
-    setCurrentRoute(route);
+      setLocationState({ route, tenantSlug: resolvedTenantSlug });
 
-    if (hash) {
-      setTimeout(() => {
-        const targetEl = document.getElementById(hash.replace(/^#/, ""));
-        if (targetEl) {
-          targetEl.scrollIntoView({ behavior: "smooth" });
-        }
-      }, 60);
-    } else {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-  }, []);
+      if (hash) {
+        setTimeout(() => {
+          const targetEl = document.getElementById(hash.replace(/^#/, ""));
+          if (targetEl) {
+            targetEl.scrollIntoView({ behavior: "smooth" });
+          }
+        }, 60);
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    },
+    []
+  );
 
   return (
     <div className="min-h-screen flex flex-col justify-between selection:bg-rose-500 selection:text-white">
@@ -91,6 +126,13 @@ export default function App() {
         )}
 
         {currentRoute === "saas" && <SaasPage onNavigate={handleNavigate} />}
+
+        {currentRoute === "track" && (
+          <OrderTrackingPage
+            tenantSlug={tenantSlug}
+            onNavigate={handleNavigate}
+          />
+        )}
 
         {currentRoute === "privacy" && (
           <LegalPage mode="privacy" onNavigate={handleNavigate} />

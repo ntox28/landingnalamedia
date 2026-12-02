@@ -129,6 +129,19 @@ export default function Footer({ onNavigate }: FooterProps) {
                 <a href="/#cara-pesan" onClick={(e) => handleHomeLink(e, "#cara-pesan")} className="hover:text-cmyk-magenta transition-colors" id="footer-link-howto">Cara Pemesanan Kilat</a>
               </li>
               <li>
+                <a
+                  href="/cek-order"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate("track");
+                  }}
+                  className="text-white font-semibold hover:text-cmyk-magenta transition-colors"
+                  id="footer-link-track"
+                >
+                  Cek Status Order
+                </a>
+              </li>
+              <li>
                 <a href="/#lokasi" onClick={(e) => handleHomeLink(e, "#lokasi")} className="hover:text-cmyk-magenta transition-colors" id="footer-link-location">Lokasi &amp; Jam Kerja</a>
               </li>
               <li>

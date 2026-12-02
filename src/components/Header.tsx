@@ -19,12 +19,13 @@ export default function Header({ currentRoute, onNavigate }: HeaderProps) {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  const homeMenuItems = [
+  const homeMenuItemsBeforeTrack = [
     { label: "Portofolio", hash: "#portofolio" },
     { label: "Layanan", hash: "#layanan" },
     { label: "Cara Pesan", hash: "#cara-pesan" },
-    { label: "Lokasi", hash: "#lokasi" },
   ];
+
+  const locationMenuItem = { label: "Lokasi", hash: "#lokasi" };
 
   const waLink = "https://wa.me/6281398727722?text=Halo%20Nala%20Media%2C%20saya%20ingin%20konsultasi%20mengenai%20produk%20cetak%20digital.%20Bisa%20dibantu%3F";
 
@@ -38,6 +39,12 @@ export default function Header({ currentRoute, onNavigate }: HeaderProps) {
     e.preventDefault();
     setMobileMenuOpen(false);
     onNavigate("home");
+  };
+
+  const handleTrackClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    setMobileMenuOpen(false);
+    onNavigate("track");
   };
 
   const handleSaasClick = () => {
@@ -89,8 +96,8 @@ export default function Header({ currentRoute, onNavigate }: HeaderProps) {
             </a>
 
             {/* Desktop Navigation */}
-            <nav className="hidden lg:flex items-center gap-6" aria-label="Navigasi Utama">
-              {homeMenuItems.map((item, index) => (
+            <nav className="hidden lg:flex items-center gap-5 xl:gap-6" aria-label="Navigasi Utama">
+              {homeMenuItemsBeforeTrack.map((item, index) => (
                 <a
                   key={index}
                   href={`/${item.hash}`}
@@ -101,6 +108,26 @@ export default function Header({ currentRoute, onNavigate }: HeaderProps) {
                   {item.label}
                 </a>
               ))}
+              <a
+                href="/cek-order"
+                onClick={handleTrackClick}
+                className={`font-semibold text-xs sm:text-sm transition-colors relative py-1 whitespace-nowrap shrink-0 ${
+                  currentRoute === "track"
+                    ? "text-cmyk-magenta after:scale-x-100"
+                    : "text-slate-900 hover:text-cmyk-magenta after:scale-x-0 hover:after:scale-x-100"
+                } after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-cmyk-magenta after:transform after:transition-transform after:duration-200`}
+                id="nav-item-cek-status-order"
+              >
+                Cek Status Order
+              </a>
+              <a
+                href={`/${locationMenuItem.hash}`}
+                onClick={(e) => handleHomeSectionClick(e, locationMenuItem.hash)}
+                className="font-medium text-slate-600 hover:text-cmyk-magenta text-xs sm:text-sm transition-colors relative py-1 whitespace-nowrap shrink-0 after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-cmyk-magenta after:transform after:scale-x-0 hover:after:scale-x-100 after:transition-transform after:duration-200"
+                id="nav-item-lokasi"
+              >
+                {locationMenuItem.label}
+              </a>
               <button
                 type="button"
                 onClick={handleSaasClick}
@@ -157,7 +184,7 @@ export default function Header({ currentRoute, onNavigate }: HeaderProps) {
         {mobileMenuOpen && (
           <div className="lg:hidden bg-white/95 backdrop-blur-md border-b border-slate-100 absolute top-full left-0 right-0 py-4 shadow-xl animate-fade-in">
             <div className="px-4 space-y-2 flex flex-col">
-              {homeMenuItems.map((item, index) => (
+              {homeMenuItemsBeforeTrack.map((item, index) => (
                 <a
                   key={index}
                   href={`/${item.hash}`}
@@ -168,6 +195,24 @@ export default function Header({ currentRoute, onNavigate }: HeaderProps) {
                   {item.label}
                 </a>
               ))}
+              <a
+                href="/cek-order"
+                onClick={handleTrackClick}
+                className={`font-bold text-base py-2.5 transition-colors border-b border-slate-100 ${
+                  currentRoute === "track" ? "text-cmyk-magenta" : "text-slate-900 hover:text-cmyk-magenta"
+                }`}
+                id="mobile-nav-cek-status-order"
+              >
+                Cek Status Order
+              </a>
+              <a
+                href={`/${locationMenuItem.hash}`}
+                onClick={(e) => handleHomeSectionClick(e, locationMenuItem.hash)}
+                className="font-semibold text-slate-700 hover:text-cmyk-magenta text-base py-2.5 transition-colors border-b border-slate-100"
+                id="mobile-nav-lokasi"
+              >
+                {locationMenuItem.label}
+              </a>
               <button
                 type="button"
                 onClick={handleSaasClick}

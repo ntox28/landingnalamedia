@@ -47,7 +47,17 @@ import {
   Maximize2,
   Receipt,
   BookOpen,
-  AlertCircle
+  AlertCircle,
+  Search,
+  Store,
+  Package,
+  Calendar,
+  Archive,
+  RefreshCw,
+  Loader2,
+  Smartphone,
+  Hash,
+  ArrowLeftRight
 } from "lucide-react";
 
 interface LucideIconProps {
@@ -156,6 +166,26 @@ export default function LucideIcon({ name, className = "", size = 24 }: LucideIc
       return <BookOpen className={className} size={size} />;
     case "AlertCircle":
       return <AlertCircle className={className} size={size} />;
+    case "Search":
+      return <Search className={className} size={size} />;
+    case "Store":
+      return <Store className={className} size={size} />;
+    case "Package":
+      return <Package className={className} size={size} />;
+    case "Calendar":
+      return <Calendar className={className} size={size} />;
+    case "Archive":
+      return <Archive className={className} size={size} />;
+    case "RefreshCw":
+      return <RefreshCw className={className} size={size} />;
+    case "Loader2":
+      return <Loader2 className={className} size={size} />;
+    case "Smartphone":
+      return <Smartphone className={className} size={size} />;
+    case "Hash":
+      return <Hash className={className} size={size} />;
+    case "ArrowLeftRight":
+      return <ArrowLeftRight className={className} size={size} />;
     default:
       return <Printer className={className} size={size} />;
   }
