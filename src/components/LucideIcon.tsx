@@ -57,7 +57,8 @@ import {
   Loader2,
   Smartphone,
   Hash,
-  ArrowLeftRight
+  ArrowLeftRight,
+  HelpCircle
 } from "lucide-react";
 
 interface LucideIconProps {
@@ -186,6 +187,8 @@ export default function LucideIcon({ name, className = "", size = 24 }: LucideIc
       return <Hash className={className} size={size} />;
     case "ArrowLeftRight":
       return <ArrowLeftRight className={className} size={size} />;
+    case "HelpCircle":
+      return <HelpCircle className={className} size={size} />;
     default:
       return <Printer className={className} size={size} />;
   }
