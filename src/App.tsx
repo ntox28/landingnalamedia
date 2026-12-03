@@ -24,6 +24,7 @@ import FloatingWhatsApp from "./components/FloatingWhatsApp";
 import SaasPage from "./components/SaasPage";
 import LegalPage from "./components/LegalPage";
 import OrderTrackingPage from "./components/OrderTrackingPage";
+import BriefBuilderModal from "./components/BriefBuilderModal";
 
 interface ParsedLocation {
   route: AppRoute;
@@ -135,6 +136,7 @@ export default function App() {
     latestArticles: FALLBACK_ARTICLES.slice(0, 3),
     articlesFromDatabase: false,
   });
+  const [briefModalOpen, setBriefModalOpen] = useState(false);
 
   const { route: currentRoute, tenantSlug, articleSlug } = locationState;
 
@@ -225,11 +227,13 @@ export default function App() {
             <Hero
               siteSettings={landingData.settings}
               onNavigate={handleNavigate}
+              onOpenBriefBuilder={() => setBriefModalOpen(true)}
             />
             <Portfolio whatsappNumber={landingData.settings.whatsapp_number} />
             <Services
               products={landingData.products}
               whatsappNumber={landingData.settings.whatsapp_number}
+              onOpenBriefBuilder={() => setBriefModalOpen(true)}
             />
             <WhyChooseUs />
             <HowToOrder />
@@ -239,7 +243,10 @@ export default function App() {
               onNavigate={handleNavigate}
             />
             <Location siteSettings={landingData.settings} />
-            <CTA siteSettings={landingData.settings} />
+            <CTA
+              siteSettings={landingData.settings}
+              onOpenBriefBuilder={() => setBriefModalOpen(true)}
+            />
           </>
         )}
 
@@ -281,6 +288,13 @@ export default function App() {
 
       {/* CRO Conversion Optimized floating chat button */}
       <FloatingWhatsApp whatsappNumber={landingData.settings.whatsapp_number} />
+
+      {/* Client-side Rule-based Brief & AI Prompt Builder Modal */}
+      <BriefBuilderModal
+        isOpen={briefModalOpen}
+        onClose={() => setBriefModalOpen(false)}
+        whatsappNumber={landingData.settings.whatsapp_number}
+      />
     </div>
   );
 }

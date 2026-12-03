@@ -4,10 +4,12 @@ import LucideIcon from "./LucideIcon";
 
 interface CTAProps {
   siteSettings?: LandingSiteSettings;
+  onOpenBriefBuilder?: () => void;
 }
 
 export default function CTA({
   siteSettings = DEFAULT_SITE_SETTINGS,
+  onOpenBriefBuilder,
 }: CTAProps) {
   const waLink = buildWhatsAppUrl(
     siteSettings.whatsapp_number,
@@ -52,6 +54,21 @@ export default function CTA({
             </svg>
             <span>Hubungi WhatsApp CS (Fast Respon)</span>
           </a>
+          {onOpenBriefBuilder && (
+            <button
+              type="button"
+              onClick={onOpenBriefBuilder}
+              id="cta-brief-builder-btn"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-7 py-5 rounded-2xl text-sm sm:text-base font-bold text-white bg-white/10 hover:bg-white/15 border border-white/20 hover:border-cmyk-cyan/60 transition-all duration-300 cursor-pointer"
+            >
+              <LucideIcon
+                name="Sparkles"
+                size={18}
+                className="text-cmyk-cyan shrink-0"
+              />
+              <span>Butuh konsep desain? Susun prompt AI otomatis aja disini.</span>
+            </button>
+          )}
         </div>
 
         {/* Small trust rows underneath buttons */}

@@ -12,11 +12,13 @@ import heroImageFallback from "../assets/images/Hero_Nala.png";
 interface HeroProps {
   siteSettings?: LandingSiteSettings;
   onNavigate?: (route: AppRoute) => void;
+  onOpenBriefBuilder?: () => void;
 }
 
 export default function Hero({
   siteSettings = DEFAULT_SITE_SETTINGS,
   onNavigate,
+  onOpenBriefBuilder,
 }: HeroProps) {
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
@@ -124,6 +126,29 @@ export default function Hero({
                 <LucideIcon name="ChevronRight" size={16} />
               </a>
             </div>
+
+            {onOpenBriefBuilder && (
+              <div className="mt-4 flex justify-center lg:justify-start">
+                <button
+                  type="button"
+                  onClick={onOpenBriefBuilder}
+                  id="hero-cta-brief-builder"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-200/90 hover:border-cmyk-magenta hover:text-cmyk-magenta shadow-sm transition-all cursor-pointer"
+                >
+                  <LucideIcon
+                    name="Sparkles"
+                    size={14}
+                    className="text-cmyk-magenta shrink-0"
+                  />
+                  <span>Butuh konsep desain? Susun prompt AI otomatis aja disini.</span>
+                  <LucideIcon
+                    name="ChevronRight"
+                    size={14}
+                    className="opacity-70 shrink-0"
+                  />
+                </button>
+              </div>
+            )}
 
             {/* Trust Indicator Grid */}
             <div className="mt-12 grid grid-cols-2 sm:grid-cols-4 gap-4 pt-8 border-t border-slate-200/60 max-w-xl mx-auto lg:mx-0">

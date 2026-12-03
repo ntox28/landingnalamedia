@@ -11,11 +11,13 @@ import LucideIcon from "./LucideIcon";
 interface ServicesProps {
   products?: LandingProduct[] | null;
   whatsappNumber?: string;
+  onOpenBriefBuilder?: () => void;
 }
 
 export default function Services({
   products = null,
   whatsappNumber = DEFAULT_SITE_SETTINGS.whatsapp_number,
+  onOpenBriefBuilder,
 }: ServicesProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
@@ -117,6 +119,33 @@ export default function Services({
             )}
           </div>
         </div>
+
+        {onOpenBriefBuilder && (
+          <div className="mb-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl bg-white border border-slate-200/80 px-5 py-4 shadow-sm">
+            <div className="flex items-start sm:items-center gap-3 text-left">
+              <div className="w-9 h-9 rounded-xl bg-rose-50 text-cmyk-magenta flex items-center justify-center shrink-0">
+                <LucideIcon name="Sparkles" size={18} />
+              </div>
+              <div>
+                <p className="text-xs sm:text-sm font-bold text-slate-900">
+                  Belum punya desain siap cetak?
+                </p>
+                <p className="text-[11px] sm:text-xs text-slate-500">
+                  Susun brief 13 poin otomatis menjadi prompt AI untuk Gemini, ChatGPT, atau Claude, lalu kirim hasil desainnya ke CS.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenBriefBuilder}
+              id="services-cta-brief-builder"
+              className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-cmyk-magenta transition-colors cursor-pointer"
+            >
+              <LucideIcon name="Sparkles" size={14} />
+              <span>Butuh konsep desain? Susun prompt AI otomatis aja disini.</span>
+            </button>
+          </div>
+        )}
 
         {/* Dynamic Services Cards Grid */}
         {isEmptyResult ? (
