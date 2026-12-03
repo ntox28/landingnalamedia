@@ -107,4 +107,11 @@ export type TrackOrderResponse =
   | TrackOrderSuccessResponse
   | TrackOrderNotFoundResponse;
 
+export interface LiveOrderTickerItem {
+  invoice_number: string;
+  item_summary: string;
+  status: string;
+}
+
+
 

@@ -1,7 +1,13 @@
+import type { AppRoute } from "../types";
 import LucideIcon from "./LucideIcon";
+import LiveOrderTicker from "./LiveOrderTicker";
 import heroImage from "../assets/images/Hero_Nala.png";
 
-export default function Hero() {
+interface HeroProps {
+  onNavigate?: (route: AppRoute) => void;
+}
+
+export default function Hero({ onNavigate }: HeroProps) {
   const waLink = "https://wa.me/6281398727722?text=Halo%20Nala%20Media%2C%20saya%20tertarik%20untuk%20memesan%20produk%20cetak.%20Bisa%20minta%20info%20pricelist%3F";
 
   const trustBadges = [
@@ -46,16 +52,13 @@ export default function Hero() {
               Jasa percetakan &amp; <strong>cetak banner kilat bisa ditunggu terdekat di Karanganyar</strong>. Melayani cetak spanduk flexi, stiker vinyl, neon box, huruf timbul, sablon kaos DTF hingga merchandise di Karanganyar, Solo, Surakarta, Sukoharjo, Boyolali &amp; Wonogiri.
             </p>
 
-            {/* Stats (Geometric Balance Grid) */}
-            <div className="grid grid-cols-2 gap-6 mt-8 mb-8 max-w-sm mx-auto lg:mx-0">
-              <div className="border-l-4 border-cmyk-cyan pl-4 py-1 text-left">
-                <div className="text-2xl font-bold text-slate-900">5,000+</div>
+            {/* Stats (Geometric Balance Grid) + Live Order Ticker */}
+            <div className="flex flex-col sm:flex-row sm:items-stretch gap-5 sm:gap-6 mt-8 mb-8 max-w-xl mx-auto lg:mx-0">
+              <div className="border-l-4 border-cmyk-cyan pl-4 py-1.5 text-left shrink-0">
+                <div className="text-2xl font-bold text-slate-900 tabular-nums">5,000+</div>
                 <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Order Selesai</div>
               </div>
-              <div className="border-l-4 border-cmyk-yellow pl-4 py-1 text-left">
-                <div className="text-2xl font-bold text-slate-900 font-mono">INSTANT</div>
-                <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Pengerjaan</div>
-              </div>
+              <LiveOrderTicker onNavigate={onNavigate} />
             </div>
 
             {/* CTA Buttons */}

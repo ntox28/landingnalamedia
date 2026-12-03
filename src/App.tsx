@@ -114,7 +114,7 @@ export default function App() {
       <main className="flex-grow">
         {currentRoute === "home" && (
           <>
-            <Hero />
+            <Hero onNavigate={handleNavigate} />
             <Portfolio />
             <Services />
             <WhyChooseUs />

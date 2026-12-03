@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { TrackOrderResponse } from "../types";
+import type { LiveOrderTickerItem, TrackOrderResponse } from "../types";
 
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || "").trim();
 const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || "").trim();
@@ -116,3 +116,60 @@ export async function trackPublicOrder(
     };
   }
 }
+
+let cachedTickerPromise: Promise<LiveOrderTickerItem[]> | null = null;
+
+/**
+ * Memanggil RPC `public_latest_order_ticker` tepat 1 kali per page load
+ * tanpa Realtime dan tanpa polling. Hanya mengambil 3 field non-PII.
+ */
+export function fetchLatestOrderTicker(): Promise<LiveOrderTickerItem[]> {
+  if (!supabase) {
+    return Promise.resolve([]);
+  }
+
+  if (cachedTickerPromise) {
+    return cachedTickerPromise;
+  }
+
+  cachedTickerPromise = (async () => {
+    try {
+      const { data, error } = await supabase.rpc("public_latest_order_ticker");
+      if (error || !Array.isArray(data)) {
+        return [];
+      }
+
+      const sanitized: LiveOrderTickerItem[] = [];
+      for (const raw of data) {
+        if (sanitized.length >= 10) break;
+        if (!raw || typeof raw !== "object") continue;
+        const record = raw as Record<string, unknown>;
+        const invoiceNumber =
+          typeof record.invoice_number === "string"
+            ? record.invoice_number.trim()
+            : "";
+        const itemSummary =
+          typeof record.item_summary === "string"
+            ? record.item_summary.trim()
+            : "";
+        const status =
+          typeof record.status === "string" ? record.status.trim() : "";
+
+        if (!invoiceNumber) continue;
+
+        sanitized.push({
+          invoice_number: invoiceNumber,
+          item_summary: itemSummary || "Pesanan Cetak",
+          status: status || "Diproses",
+        });
+      }
+
+      return sanitized;
+    } catch {
+      return [];
+    }
+  })();
+
+  return cachedTickerPromise;
+}
+
