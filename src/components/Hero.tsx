@@ -1,14 +1,37 @@
-import type { AppRoute } from "../types";
+import { useState, useEffect } from "react";
+import type { AppRoute, LandingSiteSettings } from "../types";
+import {
+  buildWhatsAppUrl,
+  DEFAULT_SITE_SETTINGS,
+  sanitizeHttpUrl,
+} from "../lib/cms";
 import LucideIcon from "./LucideIcon";
 import LiveOrderTicker from "./LiveOrderTicker";
-import heroImage from "../assets/images/Hero_Nala.png";
+import heroImageFallback from "../assets/images/Hero_Nala.png";
 
 interface HeroProps {
+  siteSettings?: LandingSiteSettings;
   onNavigate?: (route: AppRoute) => void;
 }
 
-export default function Hero({ onNavigate }: HeroProps) {
-  const waLink = "https://wa.me/6281398727722?text=Halo%20Nala%20Media%2C%20saya%20tertarik%20untuk%20memesan%20produk%20cetak.%20Bisa%20minta%20info%20pricelist%3F";
+export default function Hero({
+  siteSettings = DEFAULT_SITE_SETTINGS,
+  onNavigate,
+}: HeroProps) {
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
+
+  const customHeroImage = sanitizeHttpUrl(siteSettings.hero_image_url);
+  useEffect(() => {
+    setHeroImgFailed(false);
+  }, [customHeroImage]);
+
+  const resolvedHeroImage =
+    customHeroImage && !heroImgFailed ? customHeroImage : heroImageFallback;
+
+  const waLink = buildWhatsAppUrl(
+    siteSettings.whatsapp_number,
+    "Halo Nala Media, saya tertarik untuk memesan produk cetak. Bisa minta info pricelist?"
+  );
 
   const trustBadges = [
     { icon: "CheckCircle", label: "Ribuan Pesanan Selesai" },
@@ -16,6 +39,10 @@ export default function Hero({ onNavigate }: HeroProps) {
     { icon: "Zap", label: "Pengerjaan Cepat / Kilat" },
     { icon: "ShieldCheck", label: "Garansi Hasil Berkualitas" },
   ];
+
+  // Pertahankan aksen dua warna untuk judul bawaan atau tampilkan judul kustom dari CMS secara bersih
+  const isDefaultTitle =
+    siteSettings.hero_title === DEFAULT_SITE_SETTINGS.hero_title;
 
   return (
     <section className="relative min-h-screen pt-28 pb-16 flex items-center justify-center overflow-hidden bg-gradient-to-b from-slate-50 via-white to-slate-50">
@@ -34,22 +61,34 @@ export default function Hero({ onNavigate }: HeroProps) {
             <div className="relative pl-6 mb-4 self-center lg:self-start text-left">
               <div className="absolute top-1/2 left-0 -translate-y-1/2 w-4 h-[4px] bg-cmyk-magenta"></div>
               <h2 className="text-[11px] uppercase tracking-[0.2em] font-bold text-slate-500">
-                Pusat Digital Printing & Percetakan Karanganyar
+                {siteSettings.hero_eyebrow}
               </h2>
             </div>
 
             {/* Headline */}
-            <h1 className="font-display font-black text-3xl sm:text-5xl lg:text-5xl text-slate-900 tracking-tight leading-[1.1] text-center lg:text-left">
-              Digital Printing Karanganyar<br className="hidden sm:inline" />
-              <span className="text-cmyk-magenta"> Cetak Banner & Stiker Kilat</span>
+            <h1 className="font-display font-black text-3xl sm:text-5xl lg:text-5xl text-slate-900 tracking-tight leading-[1.1] text-center lg:text-left text-balance">
+              {isDefaultTitle ? (
+                <>
+                  Digital Printing Karanganyar
+                  <br className="hidden sm:inline" />
+                  <span className="text-cmyk-magenta">
+                    {" "}
+                    Cetak Banner &amp; Stiker Kilat
+                  </span>
+                </>
+              ) : (
+                siteSettings.hero_title
+              )}
             </h1>
 
             {/* Catchphrase & Subheadline */}
-            <p className="mt-4 text-xs font-bold uppercase tracking-wider text-cmyk-cyan text-center lg:text-left">
-              "You Imagine It, We Make It Fast"
-            </p>
+            {siteSettings.hero_tagline && (
+              <p className="mt-4 text-xs font-bold uppercase tracking-wider text-cmyk-cyan-dark text-center lg:text-left">
+                "{siteSettings.hero_tagline.replace(/^"|"$/g, "")}"
+              </p>
+            )}
             <p className="mt-3 text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl mx-auto lg:mx-0 text-center lg:text-left">
-              Jasa percetakan &amp; <strong>cetak banner kilat bisa ditunggu terdekat di Karanganyar</strong>. Melayani cetak spanduk flexi, stiker vinyl, neon box, huruf timbul, sablon kaos DTF hingga merchandise di Karanganyar, Solo, Surakarta, Sukoharjo, Boyolali &amp; Wonogiri.
+              {siteSettings.hero_subtitle}
             </p>
 
             {/* Stats (Geometric Balance Grid) + Live Order Ticker */}
@@ -109,16 +148,16 @@ export default function Hero({ onNavigate }: HeroProps) {
             <div className="absolute -inset-1 border border-cmyk-magenta/20 rounded-3xl pointer-events-none"></div>
             
             {/* Real Showcase Image Container */}
-            <div className="relative bg-white p-3 rounded-2xl shadow-2xl border border-slate-100 max-w-md overflow-hidden group">
+            <div className="relative bg-white p-3 rounded-2xl shadow-2xl border border-slate-100 max-w-md w-full overflow-hidden group">
               <div className="absolute top-3 left-3 bg-cmyk-key/85 backdrop-blur-md text-white text-[10px] font-mono py-1 px-2.5 rounded-lg font-bold uppercase tracking-wider z-10 flex items-center gap-1.5 shadow-md">
-                <span className="w-1.5 h-1.5 bg-cmyk-cyan rounded-full animate-pulse"></span>
                 <span>Active Workshop</span>
               </div>
               
               <img
-                src={heroImage}
+                src={resolvedHeroImage}
                 alt="Nala Media Digital Printing Workshop"
                 referrerPolicy="no-referrer"
+                onError={() => setHeroImgFailed(true)}
                 className="w-full h-[320px] sm:h-[400px] object-cover rounded-xl transition-transform duration-700 group-hover:scale-105"
               />
 
@@ -128,12 +167,16 @@ export default function Hero({ onNavigate }: HeroProps) {
               
               {/* Trust Badge overlay */}
               <div className="absolute bottom-6 right-6 left-6 bg-white/95 backdrop-blur-md p-4 rounded-xl border border-slate-100 shadow-xl flex items-center gap-3">
-                <div className="bg-cmyk-magenta p-2.5 rounded-full text-white">
+                <div className="bg-cmyk-magenta p-2.5 rounded-full text-white shrink-0">
                   <LucideIcon name="Award" size={20} />
                 </div>
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900">Hasil Cetakan Tajam & Pekat</h4>
-                  <p className="text-[10px] text-slate-500">Kalibrasi CMYK Professional</p>
+                <div className="min-w-0">
+                  <h4 className="text-xs font-bold text-slate-900 truncate">
+                    {siteSettings.hero_badge_title}
+                  </h4>
+                  <p className="text-[10px] text-slate-500 truncate">
+                    {siteSettings.hero_badge_subtitle}
+                  </p>
                 </div>
               </div>
             </div>

@@ -1,18 +1,35 @@
 import type { MouseEvent } from "react";
-import { AppRoute } from "../types";
+import type { AppRoute, LandingSiteSettings } from "../types";
+import {
+  buildWhatsAppUrl,
+  DEFAULT_SITE_SETTINGS,
+  formatWhatsAppDisplay,
+  sanitizeHttpUrl,
+} from "../lib/cms";
 import LucideIcon from "./LucideIcon";
 import heroImage from "../assets/images/Hero_Nala.png";
 import stickersImage from "../assets/images/nala_stickers_labels_1784167983123.jpg";
 import acrylicImage from "../assets/images/nala_acrylic_sign_1784167996129.jpg";
 
 interface FooterProps {
-  onNavigate: (route: AppRoute, hash?: string) => void;
+  siteSettings?: LandingSiteSettings;
+  onNavigate: (route: AppRoute, hash?: string, slug?: string | null) => void;
 }
 
-export default function Footer({ onNavigate }: FooterProps) {
+export default function Footer({
+  siteSettings = DEFAULT_SITE_SETTINGS,
+  onNavigate,
+}: FooterProps) {
   const currentYear = new Date().getFullYear();
-  const mapDirectionsUrl = "https://maps.app.goo.gl/KfAzzaKbonuJsxMT9";
-  const waLink = "https://wa.me/6281398727722?text=Halo%20Nala%20Media%2C%20saya%20ingin%20bertanya%20mengenai%20layanan%20cetak.%20Bisa%20dibantu%3F";
+  const mapDirectionsUrl = sanitizeHttpUrl(
+    siteSettings.maps_url,
+    DEFAULT_SITE_SETTINGS.maps_url
+  );
+  const waLink = buildWhatsAppUrl(
+    siteSettings.whatsapp_number,
+    "Halo Nala Media, saya ingin bertanya mengenai layanan cetak. Bisa dibantu?"
+  );
+  const waDisplay = formatWhatsAppDisplay(siteSettings.whatsapp_number);
 
   const socialLinks = [
     { name: "Instagram", icon: "Send", url: "https://www.instagram.com/nalamedia.kra" },
@@ -58,16 +75,15 @@ export default function Footer({ onNavigate }: FooterProps) {
           </div>
           <div className="w-full sm:w-1/4 bg-slate-900 flex items-center justify-center p-6 text-center border-b sm:border-b-0 border-slate-800">
             <div>
-              <div className="text-2xl font-black text-white">+120</div>
+              <div className="text-2xl font-black text-white tabular-nums">+120</div>
               <div className="text-[9px] uppercase font-bold text-slate-500 tracking-widest">Kategori Lainnya</div>
             </div>
           </div>
         </div>
         <div className="w-full md:w-1/5 bg-slate-950 text-white p-8 flex flex-col justify-center border-t md:border-t-0 md:border-l border-slate-800">
           <div className="text-[10px] text-slate-500 uppercase font-bold mb-2 tracking-wider font-mono">Ready to Order?</div>
-          <div className="flex items-center gap-2.5 text-xs font-bold text-white">
-            <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></div>
-            Open: 08:00 - 01:00
+          <div className="text-xs font-bold text-white leading-snug">
+            {siteSettings.operating_hours}
           </div>
           <div className="mt-2 text-[11px] text-slate-500">Karanganyar, Jawa Tengah</div>
         </div>
@@ -89,7 +105,7 @@ export default function Footer({ onNavigate }: FooterProps) {
             </div>
             
             <p className="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-sm">
-              You Imagine it, We Make it Fast. Pusat <strong>Digital Printing Karanganyar</strong> &amp; percetakan terdekat. Melayani cetak banner kilat, stiker label kemasan, spanduk, neon box, acrylic, sablon kaos DTF, dan merchandise promosi di Karanganyar, Solo, Surakarta, Sukoharjo, Boyolali &amp; Wonogiri.
+              {siteSettings.hero_tagline}. Pusat <strong>Digital Printing Karanganyar</strong> &amp; percetakan terdekat. Melayani cetak banner kilat, stiker label kemasan, spanduk, neon box, acrylic, sablon kaos DTF, dan merchandise promosi di Karanganyar, Solo, Surakarta, Sukoharjo, Boyolali &amp; Wonogiri.
             </p>
 
             {/* Social Media Link Grid */}
@@ -121,6 +137,19 @@ export default function Footer({ onNavigate }: FooterProps) {
               </li>
               <li>
                 <a href="/#layanan" onClick={(e) => handleHomeLink(e, "#layanan")} className="hover:text-cmyk-magenta transition-colors" id="footer-link-services">Layanan &amp; Produk</a>
+              </li>
+              <li>
+                <a
+                  href="/artikel"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate("articles");
+                  }}
+                  className="text-white font-semibold hover:text-cmyk-magenta transition-colors"
+                  id="footer-link-articles"
+                >
+                  Artikel Edukasi Cetak
+                </a>
               </li>
               <li>
                 <a href="/#keunggulan" onClick={(e) => handleHomeLink(e, "#keunggulan")} className="hover:text-cmyk-magenta transition-colors" id="footer-link-benefits">Mengapa Memilih Kami</a>
@@ -166,24 +195,24 @@ export default function Footer({ onNavigate }: FooterProps) {
               <li className="flex items-start gap-2.5">
                 <LucideIcon name="MapPin" size={16} className="text-cmyk-cyan shrink-0 mt-0.5" />
                 <span className="leading-relaxed text-slate-400">
-                  Jl. Prof. Moh. Yamin, Cerbonan, Tegalgede, Kec. Karanganyar, Kabupaten Karanganyar, Jawa Tengah 57711
+                  {siteSettings.workshop_address}
                 </span>
               </li>
               <li className="flex items-center gap-2.5">
                 <LucideIcon name="Phone" size={16} className="text-emerald-500 shrink-0" />
                 <a href={waLink} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">
-                  +62 813-9872-7722 (WA Chat)
+                  {waDisplay} (WA Chat)
                 </a>
               </li>
               <li className="flex items-center gap-2.5">
                 <LucideIcon name="Mail" size={16} className="text-cmyk-magenta shrink-0" />
-                <a href="mailto:nalamedia.kra@gmail.com" className="hover:text-white transition-colors">
-                  nalamedia.kra@gmail.com
+                <a href={`mailto:${siteSettings.contact_email}`} className="hover:text-white transition-colors">
+                  {siteSettings.contact_email}
                 </a>
               </li>
               <li className="flex items-center gap-2.5">
                 <LucideIcon name="Clock" size={16} className="text-cmyk-yellow shrink-0" />
-                <span>Senin - Sabtu: 08:00 - 01:00 WIB | (Minggu dan Tanggal Merah Tutup)</span>
+                <span>{siteSettings.operating_hours}</span>
               </li>
             </ul>
           </div>

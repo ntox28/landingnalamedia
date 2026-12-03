@@ -1,39 +1,59 @@
+import type { LandingSiteSettings } from "../types";
+import {
+  buildWhatsAppUrl,
+  DEFAULT_SITE_SETTINGS,
+  formatWhatsAppDisplay,
+  sanitizeHttpUrl,
+} from "../lib/cms";
 import LucideIcon from "./LucideIcon";
 
-export default function Location() {
-  const mapEmbedUrl = "https://maps.google.com/maps?q=Jl.%20Prof.%20Moh.%20Yamin,%20Cerbonan,%20Karanganyar&t=&z=16&ie=UTF8&iwloc=&output=embed";
-  const mapDirectionsUrl = "https://maps.app.goo.gl/KfAzzaKbonuJsxMT9";
-  const waNumber = "+62 813-9872-7722";
-  const waLink = "https://wa.me/6281398727722?text=Halo%20Nala%20Media%2C%20saya%20ingin%20tahu%20rute%20lokasi%20atau%20alamat%20lengkap%20workshop.%20Bisa%20diinfokan%3F";
+interface LocationProps {
+  siteSettings?: LandingSiteSettings;
+}
+
+export default function Location({
+  siteSettings = DEFAULT_SITE_SETTINGS,
+}: LocationProps) {
+  const mapEmbedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(
+    siteSettings.workshop_address
+  )}&t=&z=16&ie=UTF8&iwloc=&output=embed`;
+  const mapDirectionsUrl = sanitizeHttpUrl(
+    siteSettings.maps_url,
+    DEFAULT_SITE_SETTINGS.maps_url
+  );
+  const waNumberDisplay = formatWhatsAppDisplay(siteSettings.whatsapp_number);
+  const waLink = buildWhatsAppUrl(
+    siteSettings.whatsapp_number,
+    "Halo Nala Media, saya ingin tahu rute lokasi atau alamat lengkap workshop. Bisa diinfokan?"
+  );
 
   const contactInfo = [
     {
       icon: "MapPin",
       title: "Alamat Workshop",
-      details: "Jl. Prof. Moh. Yamin, Cerbonan, Tegalgede, Kec. Karanganyar, Kabupaten Karanganyar, Jawa Tengah 57711",
+      details: siteSettings.workshop_address,
       ctaLabel: "Petunjuk Rute Google Maps",
-      ctaLink: mapDirectionsUrl
+      ctaLink: mapDirectionsUrl,
     },
     {
       icon: "Clock",
       title: "Jam Operasional",
-      details: "Senin - Sabtu: 08.00 - 01.00 WIB | (Minggu dan Tanggal Merah Tutup)",
+      details: siteSettings.operating_hours,
       ctaLabel: "Tanya Status Antrean",
-      ctaLink: waLink
+      ctaLink: waLink,
     },
     {
       icon: "Phone",
       title: "WhatsApp Customer Service",
-      details: waNumber,
+      details: waNumberDisplay,
       ctaLabel: "Chat Admin WA Sekarang",
-      ctaLink: waLink
-    }
+      ctaLink: waLink,
+    },
   ];
 
   return (
     <section id="lokasi" className="py-24 bg-slate-50 relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        
         {/* Section Heading */}
         <div className="text-center max-w-3xl mx-auto mb-16">
           <h2 className="text-xs font-bold text-cmyk-magenta tracking-[0.2em] uppercase font-mono mb-3">
@@ -49,7 +69,6 @@ export default function Location() {
 
         {/* Info & Map Split Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
-          
           {/* Left Details Column */}
           <div className="lg:col-span-5 flex flex-col justify-between gap-6">
             <div className="space-y-6">
@@ -86,18 +105,22 @@ export default function Location() {
 
             {/* Email & Social Fast Box */}
             <div className="bg-cmyk-key text-white p-6 rounded-2xl border border-slate-800 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div className="bg-white/10 p-2.5 rounded-full text-cmyk-cyan">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="bg-white/10 p-2.5 rounded-full text-cmyk-cyan shrink-0">
                   <LucideIcon name="Mail" size={20} />
                 </div>
-                <div>
-                  <h4 className="text-xs font-bold text-slate-300">Email Marketing / Order</h4>
-                  <p className="text-xs sm:text-sm font-bold mt-0.5">nalamedia.kra@gmail.com</p>
+                <div className="min-w-0">
+                  <h4 className="text-xs font-bold text-slate-300">
+                    Email Marketing / Order
+                  </h4>
+                  <p className="text-xs sm:text-sm font-bold mt-0.5 truncate">
+                    {siteSettings.contact_email}
+                  </p>
                 </div>
               </div>
               <a
-                href="mailto:nalamedia.kra@gmail.com"
-                className="bg-white/10 hover:bg-white/20 p-2 rounded-xl text-white transition-colors"
+                href={`mailto:${siteSettings.contact_email}`}
+                className="bg-white/10 hover:bg-white/20 p-2 rounded-xl text-white transition-colors shrink-0"
                 aria-label="Kirim email"
                 id="contact-email-btn"
               >
@@ -109,7 +132,6 @@ export default function Location() {
           {/* Right Map Embed Column */}
           <div className="lg:col-span-7">
             <div className="bg-white p-3 rounded-3xl border border-slate-100 shadow-xl h-full min-h-[350px] lg:min-h-[450px] relative overflow-hidden group">
-              
               {/* Embed Iframe */}
               <iframe
                 title="Google Maps Location of Nala Media"
@@ -126,30 +148,35 @@ export default function Location() {
 
               {/* Floating Maps CTA Overlay */}
               <div className="absolute bottom-6 left-6 right-6 bg-white/95 backdrop-blur-md p-4 rounded-xl border border-slate-100 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="flex items-center gap-2.5">
-                  <LucideIcon name="MapPin" className="text-cmyk-magenta" size={20} />
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-900">Nala Media Printing Workshop</h4>
-                    <p className="text-[10px] text-slate-500">Cerbonan, Karanganyar, Jawa Tengah</p>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <LucideIcon
+                    name="MapPin"
+                    className="text-cmyk-magenta shrink-0"
+                    size={20}
+                  />
+                  <div className="min-w-0">
+                    <h4 className="text-xs font-bold text-slate-900">
+                      Nala Media Printing Workshop
+                    </h4>
+                    <p className="text-[10px] text-slate-500 truncate max-w-xs">
+                      {siteSettings.workshop_address}
+                    </p>
                   </div>
                 </div>
                 <a
                   href={mapDirectionsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4.5 py-2.5 bg-cmyk-key hover:bg-cmyk-magenta text-white font-bold text-xs rounded-lg transition-colors shadow-md"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4.5 py-2.5 bg-cmyk-key hover:bg-cmyk-magenta text-white font-bold text-xs rounded-lg transition-colors shadow-md whitespace-nowrap shrink-0"
                   id="maps-directions-cta"
                 >
                   <span>Mulai Navigasi</span>
                   <LucideIcon name="ExternalLink" size={12} />
                 </a>
               </div>
-
             </div>
           </div>
-
         </div>
-
       </div>
     </section>
   );

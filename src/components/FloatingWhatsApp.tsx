@@ -1,7 +1,14 @@
 import { useState, useEffect } from "react";
+import { buildWhatsAppUrl, DEFAULT_SITE_SETTINGS } from "../lib/cms";
 import LucideIcon from "./LucideIcon";
 
-export default function FloatingWhatsApp() {
+interface FloatingWhatsAppProps {
+  whatsappNumber?: string;
+}
+
+export default function FloatingWhatsApp({
+  whatsappNumber = DEFAULT_SITE_SETTINGS.whatsapp_number,
+}: FloatingWhatsAppProps) {
   const [showBubble, setShowBubble] = useState(false);
 
   useEffect(() => {
@@ -12,7 +19,10 @@ export default function FloatingWhatsApp() {
     return () => clearTimeout(timer);
   }, []);
 
-  const waLink = "https://wa.me/6281398727722?text=Halo%20Nala%20Media%2C%20saya%20tertarik%20untuk%20tanya%20dan%20memesan%20produk%20cetak.%20Bisa%20dibantu%3F";
+  const waLink = buildWhatsAppUrl(
+    whatsappNumber,
+    "Halo Nala Media, saya tertarik untuk tanya dan memesan produk cetak. Bisa dibantu?"
+  );
 
   return (
     <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end pointer-events-none">

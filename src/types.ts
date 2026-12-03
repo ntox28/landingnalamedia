@@ -38,7 +38,74 @@ export interface BenefitItem {
   iconName: string;
 }
 
-export type AppRoute = "home" | "saas" | "track" | "privacy" | "terms";
+export type AppRoute =
+  | "home"
+  | "saas"
+  | "track"
+  | "articles"
+  | "article-detail"
+  | "dashboard"
+  | "privacy"
+  | "terms";
+
+export interface DeveloperCmsAccess {
+  allowed: boolean;
+  full_name: string;
+  email: string;
+  role: string;
+}
+
+export interface LandingSiteSettings {
+  id: string;
+  hero_eyebrow: string;
+  hero_title: string;
+  hero_subtitle: string;
+  hero_tagline: string;
+  hero_image_url: string;
+  hero_badge_title: string;
+  hero_badge_subtitle: string;
+  workshop_address: string;
+  operating_hours: string;
+  whatsapp_number: string;
+  contact_email: string;
+  maps_url: string;
+}
+
+export interface LandingProduct {
+  id: string;
+  title: string;
+  category_badge: string;
+  short_description: string;
+  spec_price_text: string;
+  image_url: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface LandingTestimonial {
+  id: string;
+  customer_name: string;
+  customer_role: string;
+  quote_text: string;
+  rating: number;
+  time_label: string;
+  avatar_url: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface LandingArticle {
+  id: string;
+  title: string;
+  slug: string;
+  excerpt: string;
+  content: string;
+  cover_image_url: string;
+  is_published: boolean;
+  published_at: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
 
 export type TrackOrderStatus =
   | "unprocessed"

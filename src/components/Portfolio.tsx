@@ -1,8 +1,15 @@
 import React, { useState } from "react";
 import { PORTFOLIO_CATEGORIES, PORTFOLIO_ITEMS } from "../data";
+import { buildWhatsAppUrl, DEFAULT_SITE_SETTINGS } from "../lib/cms";
 import LucideIcon from "./LucideIcon";
 
-export default function Portfolio() {
+interface PortfolioProps {
+  whatsappNumber?: string;
+}
+
+export default function Portfolio({
+  whatsappNumber = DEFAULT_SITE_SETTINGS.whatsapp_number,
+}: PortfolioProps) {
   const [activeCategory, setActiveCategory] = useState("Semua");
   const [selectedItemIndex, setSelectedItemIndex] = useState<number | null>(null);
 
@@ -47,10 +54,16 @@ export default function Portfolio() {
     }
   };
 
-  const getWaLinkForItem = (title: string) => {
-    const text = `Halo Nala Media, saya melihat portofolio "${title}" di website Anda dan ingin menanyakan estimasi harga serta bahan untuk produk sejenis. Bisa dibantu?`;
-    return `https://wa.me/6281398727722?text=${encodeURIComponent(text)}`;
-  };
+  const getWaLinkForItem = (title: string) =>
+    buildWhatsAppUrl(
+      whatsappNumber,
+      `Halo Nala Media, saya melihat portofolio "${title}" di website Anda dan ingin menanyakan estimasi harga serta bahan untuk produk sejenis. Bisa dibantu?`
+    );
+
+  const sampleWaLink = buildWhatsAppUrl(
+    whatsappNumber,
+    "Halo Nala Media, saya ingin minta info mengenai sample bahan cetak dan pricelist terbaru."
+  );
 
   const selectedItem = selectedItemIndex !== null ? PORTFOLIO_ITEMS[selectedItemIndex] : null;
 
@@ -162,7 +175,7 @@ export default function Portfolio() {
             </div>
           </div>
           <a
-            href="https://wa.me/6281398727722?text=Halo%20Nala%20Media%2C%20saya%20ingin%20minta%20info%20mengenai%20sample%20bahan%20cetak%20dan%20pricelist%20terbaru."
+            href={sampleWaLink}
             target="_blank"
             rel="noopener noreferrer"
             className="shrink-0 w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-xs font-bold text-white bg-cmyk-key hover:bg-cmyk-magenta transition-all duration-300"

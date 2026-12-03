@@ -1,7 +1,18 @@
+import type { LandingSiteSettings } from "../types";
+import { buildWhatsAppUrl, DEFAULT_SITE_SETTINGS } from "../lib/cms";
 import LucideIcon from "./LucideIcon";
 
-export default function CTA() {
-  const waLink = "https://wa.me/6281398727722?text=Halo%20Nala%20Media%2C%20saya%20sudah%20melihat%20website%20Anda%20dan%20siap%20untuk%20memesan%20produk%20cetak.%20Bisa%20dibantu%20prosesnya%3F";
+interface CTAProps {
+  siteSettings?: LandingSiteSettings;
+}
+
+export default function CTA({
+  siteSettings = DEFAULT_SITE_SETTINGS,
+}: CTAProps) {
+  const waLink = buildWhatsAppUrl(
+    siteSettings.whatsapp_number,
+    "Halo Nala Media, saya sudah melihat website Anda dan siap untuk memesan produk cetak. Bisa dibantu prosesnya?"
+  );
 
   return (
     <section className="relative py-28 overflow-hidden bg-cmyk-key text-white">
@@ -14,8 +25,7 @@ export default function CTA() {
         
         {/* Visual indicator crown */}
         <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/5 border border-white/10 rounded-full text-cmyk-cyan font-mono text-[10px] font-bold uppercase tracking-widest mb-6">
-          <span className="w-1.5 h-1.5 bg-cmyk-cyan rounded-full animate-ping"></span>
-          <span>You Imagine it, We Make it Fast</span>
+          <span>{siteSettings.hero_tagline}</span>
         </div>
 
         {/* Headline */}

@@ -12,14 +12,14 @@ export const isSupabaseConfigured = Boolean(
 );
 
 /**
- * Klien Supabase khusus mode READ-ONLY untuk pelacakan status order pelanggan.
- * Tidak menyimpan sesi login di browser karena fitur ini murni publik tanpa autentikasi.
+ * Klien Supabase bersama untuk fitur publik (pelacakan order, ticker, konten landing)
+ * sekaligus autentikasi developer & pengelolaan CMS di rute /dashboard.
  */
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
-        persistSession: false,
-        autoRefreshToken: false,
+        persistSession: true,
+        autoRefreshToken: true,
         detectSessionInUrl: false,
       },
     })

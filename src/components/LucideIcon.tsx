@@ -58,7 +58,20 @@ import {
   Smartphone,
   Hash,
   ArrowLeftRight,
-  HelpCircle
+  HelpCircle,
+  LogOut,
+  Plus,
+  Trash2,
+  Edit3,
+  Eye,
+  EyeOff,
+  Save,
+  Image,
+  Settings,
+  ShieldAlert,
+  Globe,
+  Quote,
+  Newspaper
 } from "lucide-react";
 
 interface LucideIconProps {
@@ -189,6 +202,32 @@ export default function LucideIcon({ name, className = "", size = 24 }: LucideIc
       return <ArrowLeftRight className={className} size={size} />;
     case "HelpCircle":
       return <HelpCircle className={className} size={size} />;
+    case "LogOut":
+      return <LogOut className={className} size={size} />;
+    case "Plus":
+      return <Plus className={className} size={size} />;
+    case "Trash2":
+      return <Trash2 className={className} size={size} />;
+    case "Edit3":
+      return <Edit3 className={className} size={size} />;
+    case "Eye":
+      return <Eye className={className} size={size} />;
+    case "EyeOff":
+      return <EyeOff className={className} size={size} />;
+    case "Save":
+      return <Save className={className} size={size} />;
+    case "Image":
+      return <Image className={className} size={size} />;
+    case "Settings":
+      return <Settings className={className} size={size} />;
+    case "ShieldAlert":
+      return <ShieldAlert className={className} size={size} />;
+    case "Globe":
+      return <Globe className={className} size={size} />;
+    case "Quote":
+      return <Quote className={className} size={size} />;
+    case "Newspaper":
+      return <Newspaper className={className} size={size} />;
     default:
       return <Printer className={className} size={size} />;
   }
