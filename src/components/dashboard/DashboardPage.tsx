@@ -261,7 +261,7 @@ export default function DashboardPage({
             Memverifikasi Sesi Developer
           </p>
           <p className="text-xs text-slate-500">
-            Memeriksa autentikasi dan izin akses CMS Nala Media...
+            Memeriksa autentikasi dan izin akses Dasboard Nala Media...
           </p>
         </div>
       </div>
@@ -284,7 +284,7 @@ export default function DashboardPage({
                 <div className="w-2 h-7 bg-cmyk-key"></div>
               </div>
               <span className="font-display font-black text-xl tracking-tight text-slate-900">
-                NALA MEDIA CMS
+                DASHBOARD NALA MEDIA
               </span>
             </div>
             <p className="text-xs text-slate-500">
@@ -295,10 +295,10 @@ export default function DashboardPage({
           <div className="bg-white border border-slate-200 rounded-2xl p-7 sm:p-8 space-y-6">
             <div>
               <h1 className="font-display font-bold text-xl text-slate-900">
-                Masuk Dashboard Developer
+                Masuk Dashboard Nalamedia
               </h1>
               <p className="text-xs text-slate-500 mt-1">
-                Gunakan akun Supabase yang terdaftar sebagai tim developer CMS.
+                Gunakan akun Admin yang terdaftar sebagai tim developer Nalamedia.
               </p>
             </div>
 
@@ -380,7 +380,7 @@ export default function DashboardPage({
                   size={16}
                   className={loginLoading ? "animate-spin" : ""}
                 />
-                <span>{loginLoading ? "Memproses Login..." : "Masuk ke CMS"}</span>
+                <span>{loginLoading ? "Memproses Login..." : "Masuk ke Dasboard"}</span>
               </button>
             </form>
           </div>
@@ -392,7 +392,7 @@ export default function DashboardPage({
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
             >
               <LucideIcon name="ArrowLeft" size={14} />
-              <span>Kembali ke Halaman Utama Nala Media</span>
+              <span>Kembali ke Halaman Utama nalamedia.com</span>
             </button>
           </div>
         </div>
@@ -419,7 +419,7 @@ export default function DashboardPage({
               <span className="font-semibold text-slate-900">
                 {sessionEmail || developerAccess?.email || "yang sedang masuk"}
               </span>{" "}
-              tidak memiliki izin developer CMS untuk mengelola konten landing page Nala Media.
+              tidak memiliki izin developer untuk mengelola konten landing page Nala Media.
             </p>
             {gateError && (
               <p className="text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
@@ -475,7 +475,7 @@ export default function DashboardPage({
               <div className="w-1.5 h-6 bg-cmyk-key"></div>
             </div>
             <span className="font-display font-black text-base sm:text-lg tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-              Nala Media CMS
+              Dasboard Nala Media
             </span>
           </div>
 
