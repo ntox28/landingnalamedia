@@ -8,12 +8,10 @@ import {
 } from "./lib/cms";
 import Header from "./components/Header";
 import Hero from "./components/Hero";
-import Portfolio from "./components/Portfolio";
 import Services from "./components/Services";
 import WhyChooseUs from "./components/WhyChooseUs";
 import HowToOrder from "./components/HowToOrder";
 import Testimonials from "./components/Testimonials";
-import ArticlesSection from "./components/ArticlesSection";
 import ArticlesListPage from "./components/ArticlesListPage";
 import ArticleDetailPage from "./components/ArticleDetailPage";
 import DashboardPage from "./components/dashboard/DashboardPage";
@@ -132,6 +130,7 @@ export default function App() {
   const [landingData, setLandingData] = useState<PublicLandingData>({
     settings: DEFAULT_SITE_SETTINGS,
     products: null,
+    portfolioItems: null,
     testimonials: null,
     latestArticles: FALLBACK_ARTICLES.slice(0, 3),
     articlesFromDatabase: false,
@@ -229,20 +228,16 @@ export default function App() {
               onNavigate={handleNavigate}
               onOpenBriefBuilder={() => setBriefModalOpen(true)}
             />
-            <Portfolio whatsappNumber={landingData.settings.whatsapp_number} />
             <Services
               products={landingData.products}
+              portfolioItems={landingData.portfolioItems}
               whatsappNumber={landingData.settings.whatsapp_number}
               onOpenBriefBuilder={() => setBriefModalOpen(true)}
             />
-            <WhyChooseUs />
-            <HowToOrder />
-            <Testimonials testimonials={landingData.testimonials} />
-            <ArticlesSection
-              articles={landingData.latestArticles}
-              onNavigate={handleNavigate}
-            />
+            <WhyChooseUs whatsappNumber={landingData.settings.whatsapp_number} />
+            <HowToOrder whatsappNumber={landingData.settings.whatsapp_number} />
             <Location siteSettings={landingData.settings} />
+            <Testimonials testimonials={landingData.testimonials} />
             <CTA
               siteSettings={landingData.settings}
               onOpenBriefBuilder={() => setBriefModalOpen(true)}

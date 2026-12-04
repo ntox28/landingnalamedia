@@ -66,34 +66,37 @@ export default function Testimonials({
   const showAvatar = Boolean(current.avatar && !brokenAvatars[current.id]);
 
   return (
-    <section id="testimoni" className="py-24 bg-white relative">
+    <section
+      id="testimoni"
+      className="py-14 bg-white relative border-t border-slate-100 scroll-mt-20"
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Section Heading */}
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <h2 className="text-xs font-bold text-cmyk-magenta tracking-[0.2em] uppercase font-mono mb-3">
+        {/* Compact Section Heading */}
+        <div className="text-center max-w-2xl mx-auto mb-8">
+          <h2 className="text-[11px] font-bold text-cmyk-magenta tracking-[0.2em] uppercase font-mono mb-1.5">
             Testimoni Pelanggan
           </h2>
-          <p className="font-display font-black text-3xl sm:text-4xl text-slate-900 tracking-tight leading-tight">
+          <p className="font-display font-black text-2xl sm:text-3xl text-slate-900 tracking-tight leading-tight">
             Apa Kata Mereka Tentang Nala Media?
           </p>
-          <p className="mt-4 text-sm sm:text-base text-slate-500">
-            Dengarkan langsung pengalaman dari ratusan pelanggan setia yang telah memesan berbagai macam produk cetak digital di tempat kami.
+          <p className="mt-2 text-xs sm:text-sm text-slate-500">
+            Pengalaman langsung dari ratusan pelanggan setia yang telah memesan produk cetak digital di tempat kami.
           </p>
         </div>
 
         {/* Testimonial Active Display Card Container */}
-        <div className="max-w-4xl mx-auto relative px-4 sm:px-12">
+        <div className="max-w-4xl mx-auto relative px-2 sm:px-12">
           {/* Main Card with Shadow */}
-          <div className="bg-slate-50 rounded-3xl p-8 sm:p-12 border border-slate-100 shadow-xl relative overflow-hidden transition-all duration-500">
-            {/* Massive Quote Background Accent */}
-            <span className="absolute -top-6 -left-4 text-[120px] font-serif text-cmyk-magenta/5 leading-none pointer-events-none">
+          <div className="bg-slate-50 rounded-2xl p-6 sm:p-8 border border-slate-200/70 shadow-md relative overflow-hidden transition-all duration-300">
+            {/* Subtle Quote Background Accent */}
+            <span className="absolute -top-5 -left-3 text-[96px] font-serif text-cmyk-magenta/5 leading-none pointer-events-none">
               “
             </span>
 
-            <div className="relative z-10 flex flex-col sm:flex-row items-center sm:items-start gap-8">
+            <div className="relative z-10 flex flex-col sm:flex-row items-center sm:items-start gap-6">
               {/* Profile Avatar Frame */}
               <div className="shrink-0 relative">
-                <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-cmyk-magenta bg-slate-900 text-white flex items-center justify-center font-display font-bold text-xl">
+                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-2 border-cmyk-magenta bg-slate-900 text-white flex items-center justify-center font-display font-bold text-lg">
                   {showAvatar ? (
                     <img
                       src={current.avatar}
@@ -111,10 +114,10 @@ export default function Testimonials({
                     <span>{initials || "NM"}</span>
                   )}
                 </div>
-                <div className="absolute -bottom-2 -right-2 bg-cmyk-cyan text-slate-900 p-1.5 rounded-full shadow-md">
+                <div className="absolute -bottom-1.5 -right-1.5 bg-cmyk-cyan text-slate-900 p-1 rounded-full shadow-md">
                   <LucideIcon
                     name="CheckCircle"
-                    size={14}
+                    size={13}
                     className="text-emerald-600"
                   />
                 </div>
@@ -123,12 +126,12 @@ export default function Testimonials({
               {/* Review Text */}
               <div className="flex-1 text-center sm:text-left">
                 {/* Rating Stars */}
-                <div className="flex justify-center sm:justify-start gap-1 mb-4 text-amber-400">
+                <div className="flex justify-center sm:justify-start gap-1 mb-2.5 text-amber-400">
                   {Array.from({ length: current.rating }).map((_, i) => (
                     <span key={i}>
                       <LucideIcon
                         name="Star"
-                        size={16}
+                        size={15}
                         className="fill-current"
                       />
                     </span>
@@ -136,14 +139,14 @@ export default function Testimonials({
                 </div>
 
                 {/* Review Text Body */}
-                <blockquote className="text-sm sm:text-base md:text-lg text-slate-700 font-medium leading-relaxed italic">
+                <blockquote className="text-sm sm:text-base text-slate-700 font-medium leading-relaxed italic">
                   "{current.text}"
                 </blockquote>
 
                 {/* Author Info */}
-                <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-slate-200/60">
+                <div className="mt-4 flex flex-col sm:flex-row items-center justify-between gap-2 pt-4 border-t border-slate-200/70">
                   <div>
-                    <h4 className="font-display font-black text-slate-900 text-base">
+                    <h4 className="font-display font-black text-slate-900 text-sm sm:text-base">
                       {current.name}
                     </h4>
                     <p className="text-xs text-slate-500 font-medium mt-0.5">

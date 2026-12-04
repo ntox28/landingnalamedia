@@ -7,9 +7,6 @@ import {
   sanitizeHttpUrl,
 } from "../lib/cms";
 import LucideIcon from "./LucideIcon";
-import heroImage from "../assets/images/Hero_Nala.png";
-import stickersImage from "../assets/images/nala_stickers_labels_1784167983123.jpg";
-import acrylicImage from "../assets/images/nala_acrylic_sign_1784167996129.jpg";
 
 interface FooterProps {
   siteSettings?: LandingSiteSettings;
@@ -45,51 +42,7 @@ export default function Footer({
 
   return (
     <footer className="bg-slate-900 text-slate-400 border-t border-slate-800 relative">
-      {/* Portfolio & Contact Strip (Geometric Balance Design) */}
-      <div className="border-b border-slate-800 bg-slate-950 flex flex-col md:flex-row text-xs">
-        <div className="w-full md:w-1/4 border-b md:border-b-0 md:border-r border-slate-800 p-8 flex flex-col justify-center">
-          <div className="text-[10px] uppercase font-black text-cmyk-magenta tracking-widest mb-1 font-mono">Portofolio Terkini</div>
-          <div className="text-slate-400">Lihat hasil produksi mesin terbaru kami setiap hari di workshop.</div>
-        </div>
-        <div className="flex-1 flex flex-col sm:flex-row overflow-hidden min-h-[140px]">
-          <div className="flex-1 min-h-[120px] bg-slate-800 border-b sm:border-b-0 sm:border-r border-slate-800 relative group overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent z-10"></div>
-            <img src={heroImage} alt="Event Banner" className="absolute inset-0 w-full h-full object-cover opacity-60 group-hover:scale-105 transition-transform duration-500" />
-            <div className="absolute inset-0 flex items-end p-4 z-20">
-              <span className="text-white font-bold text-xs uppercase tracking-wider">Event Banner</span>
-            </div>
-          </div>
-          <div className="flex-1 min-h-[120px] bg-slate-800 border-b sm:border-b-0 sm:border-r border-slate-800 relative group overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent z-10"></div>
-            <img src={stickersImage} alt="Food Label" className="absolute inset-0 w-full h-full object-cover opacity-60 group-hover:scale-105 transition-transform duration-500" />
-            <div className="absolute inset-0 flex items-end p-4 z-20">
-              <span className="text-white font-bold text-xs uppercase tracking-wider">Food Label</span>
-            </div>
-          </div>
-          <div className="flex-1 min-h-[120px] bg-slate-800 border-b sm:border-b-0 sm:border-r border-slate-800 relative group overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent z-10"></div>
-            <img src={acrylicImage} alt="Corporate ID" className="absolute inset-0 w-full h-full object-cover opacity-60 group-hover:scale-105 transition-transform duration-500" />
-            <div className="absolute inset-0 flex items-end p-4 z-20">
-              <span className="text-white font-bold text-xs uppercase tracking-wider">Corporate ID</span>
-            </div>
-          </div>
-          <div className="w-full sm:w-1/4 bg-slate-900 flex items-center justify-center p-6 text-center border-b sm:border-b-0 border-slate-800">
-            <div>
-              <div className="text-2xl font-black text-white tabular-nums">+120</div>
-              <div className="text-[9px] uppercase font-bold text-slate-500 tracking-widest">Kategori Lainnya</div>
-            </div>
-          </div>
-        </div>
-        <div className="w-full md:w-1/5 bg-slate-950 text-white p-8 flex flex-col justify-center border-t md:border-t-0 md:border-l border-slate-800">
-          <div className="text-[10px] text-slate-500 uppercase font-bold mb-2 tracking-wider font-mono">Ready to Order?</div>
-          <div className="text-xs font-bold text-white leading-snug">
-            {siteSettings.operating_hours}
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500">Karanganyar, Jawa Tengah</div>
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-8">
         
         <div className="grid grid-cols-1 md:grid-cols-12 gap-10 pb-12 border-b border-slate-800">
           

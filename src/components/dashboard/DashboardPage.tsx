@@ -5,6 +5,7 @@ import type { AppRoute, DeveloperCmsAccess } from "../../types";
 import LucideIcon from "../LucideIcon";
 import SiteSettingsTab from "./SiteSettingsTab";
 import ProductsTab from "./ProductsTab";
+import PortfolioTab from "./PortfolioTab";
 import TestimonialsTab from "./TestimonialsTab";
 import ArticlesTab from "./ArticlesTab";
 
@@ -13,7 +14,12 @@ interface DashboardPageProps {
   onContentMutated?: () => void;
 }
 
-type CmsTabKey = "settings" | "products" | "testimonials" | "articles";
+type CmsTabKey =
+  | "settings"
+  | "products"
+  | "portfolio"
+  | "testimonials"
+  | "articles";
 type AuthGateState =
   | "checking"
   | "unauthenticated"
@@ -42,6 +48,7 @@ export default function DashboardPage({
   const [activeTab, setActiveTab] = useState<CmsTabKey>("settings");
   const [counts, setCounts] = useState<{
     products?: number;
+    portfolio?: number;
     testimonials?: number;
     articles?: number;
   }>({});
@@ -183,6 +190,13 @@ export default function DashboardPage({
       shortDesc: "Katalog layanan cetak",
       icon: "Package",
       count: counts.products,
+    },
+    {
+      key: "portfolio",
+      label: "Katalog Portofolio",
+      shortDesc: "Marquee hasil produksi nyata",
+      icon: "Image",
+      count: counts.portfolio,
     },
     {
       key: "testimonials",
@@ -639,6 +653,15 @@ export default function DashboardPage({
                 onContentMutated={onContentMutated}
                 onCountChange={(count) =>
                   setCounts((prev) => ({ ...prev, products: count }))
+                }
+              />
+            )}
+
+            {activeTab === "portfolio" && (
+              <PortfolioTab
+                onContentMutated={onContentMutated}
+                onCountChange={(count) =>
+                  setCounts((prev) => ({ ...prev, portfolio: count }))
                 }
               />
             )}

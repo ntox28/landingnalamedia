@@ -1,6 +1,6 @@
 import { useState, useEffect, type FormEvent } from "react";
 import { supabase } from "../../lib/supabase";
-import { sanitizeHttpUrl } from "../../lib/cms";
+import { isPortfolioProductRow, sanitizeHttpUrl } from "../../lib/cms";
 import type { LandingProduct } from "../../types";
 import LucideIcon from "../LucideIcon";
 import ImageUploadField from "./ImageUploadField";
@@ -62,7 +62,9 @@ export default function ProductsTab({
       if (error) {
         setErrorMessage(`Gagal memuat daftar produk: ${error.message}`);
       } else {
-        const list = (data || []) as LandingProduct[];
+        const list = ((data || []) as LandingProduct[]).filter(
+          (row) => !isPortfolioProductRow(row)
+        );
         setItems(list);
         onCountChange?.(list.length);
       }
@@ -112,6 +114,13 @@ export default function ProductsTab({
     const title = form.title.trim();
     if (!title) {
       setErrorMessage("Nama produk / layanan wajib diisi.");
+      return;
+    }
+
+    if (isPortfolioProductRow({ category_badge: form.category_badge })) {
+      setErrorMessage(
+        'Prefiks "PORTFOLIO:" khusus dipakai di tab Katalog Portofolio.'
+      );
       return;
     }
 

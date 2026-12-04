@@ -1,6 +1,6 @@
 {
-  "name": "landing Nala Media aplikasi",
-  "description": "Premium landing page untuk Nala Media Digital Printing, dioptimalkan untuk mengubah pengunjung media sosial menjadi pelanggan WhatsApp secara cepat dan profesional.",
+  "name": "Website Nalamedia",
+  "description": "Nala Media Digital Printing",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

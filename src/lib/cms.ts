@@ -28,7 +28,38 @@ const MIME_TO_EXT: Record<string, string> = {
   "image/avif": "avif",
 };
 
-export type AssetUploadFolder = "hero" | "products" | "testimonials" | "articles";
+export type AssetUploadFolder =
+  | "hero"
+  | "products"
+  | "portfolio"
+  | "testimonials"
+  | "articles";
+
+export const PORTFOLIO_CATEGORY_PREFIX = "PORTFOLIO:";
+
+export function isPortfolioProductRow(
+  item: Pick<LandingProduct, "category_badge"> | null | undefined
+): boolean {
+  return (item?.category_badge || "")
+    .trim()
+    .toUpperCase()
+    .startsWith(PORTFOLIO_CATEGORY_PREFIX);
+}
+
+export function stripPortfolioPrefix(
+  categoryBadge: string | null | undefined
+): string {
+  const trimmed = (categoryBadge || "").trim();
+  if (trimmed.toUpperCase().startsWith(PORTFOLIO_CATEGORY_PREFIX)) {
+    return trimmed.slice(PORTFOLIO_CATEGORY_PREFIX.length).trim();
+  }
+  return trimmed;
+}
+
+export function formatPortfolioCategoryBadge(category: string): string {
+  const clean = stripPortfolioPrefix(category);
+  return clean ? `PORTFOLIO: ${clean}` : "PORTFOLIO: Umum";
+}
 
 export const DEFAULT_SITE_SETTINGS: LandingSiteSettings = {
   id: "default",
@@ -269,6 +300,7 @@ export function mergeSiteSettings(
 export interface PublicLandingData {
   settings: LandingSiteSettings;
   products: LandingProduct[] | null;
+  portfolioItems: LandingProduct[] | null;
   testimonials: LandingTestimonial[] | null;
   latestArticles: LandingArticle[];
   articlesFromDatabase: boolean;
@@ -283,6 +315,7 @@ export async function fetchPublicLandingData(): Promise<PublicLandingData> {
     return {
       settings: { ...DEFAULT_SITE_SETTINGS },
       products: null,
+      portfolioItems: null,
       testimonials: null,
       latestArticles: FALLBACK_ARTICLES.slice(0, 3),
       articlesFromDatabase: false,
@@ -326,13 +359,22 @@ export async function fetchPublicLandingData(): Promise<PublicLandingData> {
   }
 
   let products: LandingProduct[] | null = null;
+  let portfolioItems: LandingProduct[] | null = null;
   if (
     productsRes.status === "fulfilled" &&
     !productsRes.value.error &&
     Array.isArray(productsRes.value.data) &&
     productsRes.value.data.length > 0
   ) {
-    products = productsRes.value.data as LandingProduct[];
+    const allProductRows = productsRes.value.data as LandingProduct[];
+    const regularProducts = allProductRows.filter(
+      (row) => !isPortfolioProductRow(row)
+    );
+    const portfolioRows = allProductRows.filter((row) =>
+      isPortfolioProductRow(row)
+    );
+    products = regularProducts.length > 0 ? regularProducts : null;
+    portfolioItems = portfolioRows.length > 0 ? portfolioRows : null;
   }
 
   let testimonials: LandingTestimonial[] | null = null;
@@ -360,6 +402,7 @@ export async function fetchPublicLandingData(): Promise<PublicLandingData> {
   return {
     settings,
     products,
+    portfolioItems,
     testimonials,
     latestArticles,
     articlesFromDatabase,
