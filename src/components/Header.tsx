@@ -2,6 +2,7 @@ import { useState, useEffect, type MouseEvent } from "react";
 import type { AppRoute, LandingSiteSettings } from "../types";
 import { buildWhatsAppUrl, DEFAULT_SITE_SETTINGS } from "../lib/cms";
 import LucideIcon from "./LucideIcon";
+import logoNalaSvg from "../assets/images/logo-nala.svg";
 
 interface HeaderProps {
   currentRoute: AppRoute;
@@ -96,13 +97,12 @@ export default function Header({
               className="flex items-center gap-3 group shrink-0"
               id="nav-logo"
             >
-              {/* Geometric Balance Color Bars */}
-              <div className="flex gap-0.5 shrink-0">
-                <div className="w-2 sm:w-2.5 h-7 sm:h-8 bg-cmyk-cyan"></div>
-                <div className="w-2 sm:w-2.5 h-7 sm:h-8 bg-cmyk-magenta"></div>
-                <div className="w-2 sm:w-2.5 h-7 sm:h-8 bg-cmyk-yellow"></div>
-                <div className="w-2 sm:w-2.5 h-7 sm:h-8 bg-cmyk-key"></div>
-              </div>
+              {/* Logo SVG */}
+              <img
+                src={logoNalaSvg}
+                alt="Nala Media Logo"
+                className="h-7 sm:h-8 w-auto shrink-0 object-contain"
+              />
               <div className="flex flex-col">
                 <span className="font-display font-black text-lg sm:text-xl tracking-tighter text-slate-900 leading-none flex items-center whitespace-nowrap">
                   NALA MEDIA
