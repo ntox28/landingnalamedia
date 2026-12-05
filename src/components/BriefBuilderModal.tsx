@@ -1,20 +1,25 @@
 import { useState, useEffect, useMemo } from "react";
 import {
+  BRIEF_ATTACHMENT_PHOTO_ROLES,
   BRIEF_BACKGROUND_STYLE_OPTIONS,
   BRIEF_LOGO_POSITIONS_OFFICIAL,
   BRIEF_MEDIA_RULES,
   BRIEF_PAPER_SIZES,
   BRIEF_PURPOSE_PRESETS,
   BRIEF_TEXT_STYLE_OPTIONS,
+  type BriefBackgroundStyleKey,
   type BriefMediaType,
   type BriefPurposeKey,
-  type BriefStyleMode,
+  type BriefTextStyleKey,
 } from "../data/briefTemplates";
 import {
+  computeAspectRatioSpec,
   createInitialBriefState,
   generateAiDesignPrompt,
   generateWhatsAppReadyDesignMessage,
   getAllowedLogoPositions,
+  getPurposeSuggestionsForMedia,
+  isDimensionalStyleActive,
   isOfficialModeActive,
   swapBriefDimensions,
   validateBriefForm,
@@ -60,9 +65,15 @@ export default function BriefBuilderModal({
   const mediaRule = BRIEF_MEDIA_RULES[form.mediaType];
   const purposePreset = BRIEF_PURPOSE_PRESETS[form.purpose];
   const officialMode = isOfficialModeActive(form);
+  const dimensionalMode = isDimensionalStyleActive(form);
   const allowedLogoPositions = getAllowedLogoPositions(form);
 
   const validation = useMemo(() => validateBriefForm(form), [form]);
+  const aspectSpec = useMemo(() => computeAspectRatioSpec(form), [form]);
+  const mediaSuggestions = useMemo(
+    () => getPurposeSuggestionsForMedia(form.purpose, form.mediaType),
+    [form.purpose, form.mediaType]
+  );
 
   if (!isOpen) return null;
 
@@ -114,19 +125,14 @@ export default function BriefBuilderModal({
     setGeneratedPrompt(null);
   };
 
-  const handleStyleModeChange = (
-    field: "textStyle" | "backgroundStyle",
-    nextMode: BriefStyleMode
-  ) => {
+  const handleTextStyleChange = (nextStyle: BriefTextStyleKey) => {
     setForm((prev) => {
       const next: BriefFormState = {
         ...prev,
-        [field]: nextMode,
+        textStyle: nextStyle,
       };
 
-      // Mode Resmi mengunci gaya tulisan & background agar konsisten bersih/formal
-      if (nextMode === "resmi") {
-        next.textStyle = "resmi";
+      if (nextStyle === "resmi") {
         next.backgroundStyle = "resmi";
         if (
           !BRIEF_LOGO_POSITIONS_OFFICIAL.includes(
@@ -135,6 +141,33 @@ export default function BriefBuilderModal({
         ) {
           next.logoPosition = BRIEF_LOGO_POSITIONS_OFFICIAL[0];
         }
+      } else if (prev.backgroundStyle === "resmi") {
+        next.backgroundStyle = "bebas";
+      }
+
+      return next;
+    });
+    setGeneratedPrompt(null);
+  };
+
+  const handleBackgroundStyleChange = (nextBg: BriefBackgroundStyleKey) => {
+    setForm((prev) => {
+      const next: BriefFormState = {
+        ...prev,
+        backgroundStyle: nextBg,
+      };
+
+      if (nextBg === "resmi") {
+        next.textStyle = "resmi";
+        if (
+          !BRIEF_LOGO_POSITIONS_OFFICIAL.includes(
+            next.logoPosition as (typeof BRIEF_LOGO_POSITIONS_OFFICIAL)[number]
+          )
+        ) {
+          next.logoPosition = BRIEF_LOGO_POSITIONS_OFFICIAL[0];
+        }
+      } else if (prev.textStyle === "resmi") {
+        next.textStyle = "bebas";
       }
 
       return next;
@@ -145,14 +178,14 @@ export default function BriefBuilderModal({
   const handleApplyPurposeSuggestions = () => {
     setForm((prev) => ({
       ...prev,
-      mainTitle: prev.mainTitle.trim() || purposePreset.suggestedTitle,
-      subtitle: prev.subtitle.trim() || purposePreset.suggestedSubtitle,
-      detailText: prev.detailText.trim() || purposePreset.suggestedDetails,
-      contactCta: prev.contactCta.trim() || purposePreset.suggestedContact,
-      dominantColors:
-        prev.dominantColors.trim() || purposePreset.suggestedColors,
-      backgroundDetail:
-        prev.backgroundDetail.trim() || purposePreset.suggestedBackground,
+      mainTitle: prev.mainTitle.trim() || mediaSuggestions.title,
+      subtitle: prev.subtitle.trim() || mediaSuggestions.subtitle,
+      detailText: mediaRule.fieldConfig.showDetailText
+        ? prev.detailText.trim() || mediaSuggestions.details
+        : prev.detailText,
+      contactCta: mediaRule.fieldConfig.showContactCta
+        ? prev.contactCta.trim() || mediaSuggestions.contact
+        : prev.contactCta,
     }));
     setGeneratedPrompt(null);
   };
@@ -256,7 +289,7 @@ export default function BriefBuilderModal({
             </p>
             <ol className="list-decimal pl-5 space-y-1">
               <li>
-                Lengkapi 13 poin di bawah lalu klik <strong>Hasilkan Prompt</strong> dan <strong>Salin Prompt</strong> ke AI generator seperti <strong>Gemini, ChatGPT, Claude</strong>, dll. untuk menghasilkan desain.
+                Lengkapi poin-poin sesuai tipe media di bawah lalu klik <strong>Hasilkan Prompt</strong> dan <strong>Salin Prompt</strong> ke AI generator seperti <strong>Gemini, ChatGPT, Claude</strong>, dll. untuk menghasilkan desain siap cetak.
               </li>
               <li>
                 Setelah desain jadi, kirim <strong>file desain jadi</strong> tersebut ke <strong>WhatsApp CS Nala Media</strong> agar tim kami langsung memproses cetakan tanpa perlu mendesain ulang dari awal.
@@ -425,12 +458,12 @@ export default function BriefBuilderModal({
                     </button>
                   </div>
 
-                  {mediaRule.stickerSizePresets && (
+                  {mediaRule.sizePresets && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-[11px] text-slate-500 mr-1">
                         Ukuran populer:
                       </span>
-                      {mediaRule.stickerSizePresets.map((preset) => (
+                      {mediaRule.sizePresets.map((preset) => (
                         <button
                           key={preset.label}
                           type="button"
@@ -479,64 +512,98 @@ export default function BriefBuilderModal({
                   )}
                 </div>
               )}
+
+              <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                <LucideIcon
+                  name="Maximize2"
+                  size={12}
+                  className="text-cmyk-cyan shrink-0"
+                />
+                <span>
+                  Proporsi di prompt AI:{" "}
+                  <strong className="font-mono text-slate-700">
+                    {aspectSpec.ratioText}
+                  </strong>{" "}
+                  ({aspectSpec.orientationLabel}) — angka ukuran fisik (cm)
+                  otomatis tidak ditulis ke prompt agar tidak tercetak di gambar.
+                </span>
+              </p>
             </div>
           </div>
 
-          {/* SECTION 2: Gaya Tulisan, Background, Keperluan & Logo (Fields 4–7) */}
+          {/* SECTION 2: Gaya Tulisan, Visual, Keperluan, Logo & Foto Lampiran */}
           <div className="space-y-4">
             <h3 className="font-display font-bold text-sm text-slate-900 pb-2 border-b border-slate-100">
-              02. Gaya Visual, Keperluan &amp; Logo
+              02. Gaya Font, Nuansa Visual, Logo &amp; Foto Lampiran
             </h3>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Field 4: Gaya Tulisan */}
-              <div className="space-y-1.5">
-                <span className="block text-xs font-bold text-slate-700">
-                  4. Gaya Tulisan
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  {BRIEF_TEXT_STYLE_OPTIONS.map((opt) => (
+            {/* Field 4: Gaya Tulisan (6 Opsi) */}
+            <div className="space-y-1.5">
+              <span className="block text-xs font-bold text-slate-700">
+                4. Gaya Tulisan / Font
+              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {BRIEF_TEXT_STYLE_OPTIONS.map((opt) => {
+                  const active = form.textStyle === opt.value;
+                  return (
                     <button
                       key={opt.value}
                       type="button"
-                      onClick={() =>
-                        handleStyleModeChange("textStyle", opt.value)
-                      }
-                      className={`px-3 py-2.5 rounded-lg text-xs font-bold border text-left transition-colors cursor-pointer ${
-                        form.textStyle === opt.value
+                      onClick={() => handleTextStyleChange(opt.value)}
+                      className={`px-3 py-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                        active
                           ? "bg-slate-900 text-white border-slate-900"
                           : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                       }`}
                     >
-                      {opt.label}
+                      <div className="text-xs font-bold leading-snug">
+                        {opt.label}
+                      </div>
+                      <div
+                        className={`text-[10px] mt-0.5 leading-snug ${
+                          active ? "text-slate-300" : "text-slate-500"
+                        }`}
+                      >
+                        {opt.shortDesc}
+                      </div>
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
+            </div>
 
-              {/* Field 5: Gaya Background */}
-              <div className="space-y-1.5">
-                <span className="block text-xs font-bold text-slate-700">
-                  5. Gaya Background
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  {BRIEF_BACKGROUND_STYLE_OPTIONS.map((opt) => (
+            {/* Field 5: Gaya Visual / Background (4 Opsi) */}
+            <div className="space-y-1.5">
+              <span className="block text-xs font-bold text-slate-700">
+                5. Gaya Visual &amp; Background
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {BRIEF_BACKGROUND_STYLE_OPTIONS.map((opt) => {
+                  const active = form.backgroundStyle === opt.value;
+                  return (
                     <button
                       key={opt.value}
                       type="button"
-                      onClick={() =>
-                        handleStyleModeChange("backgroundStyle", opt.value)
-                      }
-                      className={`px-3 py-2.5 rounded-lg text-xs font-bold border text-left transition-colors cursor-pointer ${
-                        form.backgroundStyle === opt.value
+                      onClick={() => handleBackgroundStyleChange(opt.value)}
+                      className={`px-3 py-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                        active
                           ? "bg-slate-900 text-white border-slate-900"
                           : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                       }`}
                     >
-                      {opt.label}
+                      <div className="text-xs font-bold leading-snug">
+                        {opt.label}
+                      </div>
+                      <div
+                        className={`text-[10px] mt-0.5 leading-snug ${
+                          active ? "text-slate-300" : "text-slate-500"
+                        }`}
+                      >
+                        {opt.shortDesc}
+                      </div>
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -549,6 +616,19 @@ export default function BriefBuilderModal({
                 />
                 <span>
                   <strong>Mode Resmi aktif:</strong> tipografi dikunci bersih &amp; tegas tanpa font dekoratif rumit, background polos/gradasi halus, dan posisi logo dibatasi di area atas.
+                </span>
+              </div>
+            )}
+
+            {dimensionalMode && (
+              <div className="rounded-lg bg-cyan-50/60 border border-cyan-200 px-3.5 py-2.5 text-xs text-slate-700 flex items-start gap-2">
+                <LucideIcon
+                  name="Layers"
+                  size={14}
+                  className="text-cmyk-cyan shrink-0 mt-0.5"
+                />
+                <span>
+                  <strong>Gaya 3D / Semi-3D aktif:</strong> efek dimensi &amp; layer tebal hanya diterapkan pada tipografi/ilustrasi di dalam karya; mockup ruangan, meja, bingkai ekstra, dan bayangan luar tetap diblokir.
                 </span>
               </div>
             )}
@@ -581,7 +661,8 @@ export default function BriefBuilderModal({
                   ))}
                 </select>
                 <p className="text-[11px] text-slate-500">
-                  Placeholder kolom 8–13 otomatis menyesuaikan keperluan ini.
+                  Diterjemahkan menjadi arahan suasana visual (label kategori
+                  tidak akan ditulis sebagai teks di gambar).
                 </p>
               </div>
 
@@ -681,33 +762,154 @@ export default function BriefBuilderModal({
                     ))}
                   </select>
                 </div>
+
+                <p className="sm:col-span-2 text-[11px] text-slate-500">
+                  Prompt akan menyisakan ruang kosong murni (negative space) di
+                  area <strong>{form.logoPosition}</strong> yang menyatu dengan
+                  background—tanpa menggambar kotak, lingkaran, atau tulisan
+                  &ldquo;LOGO&rdquo;.
+                </p>
               </div>
             )}
+
+            {/* Field 8: Foto / Subjek Lampiran */}
+            <div className="space-y-3 pt-1">
+              <div className="space-y-1.5">
+                <span className="block text-xs font-bold text-slate-700">
+                  8. Akan Melampirkan Foto Subjek / Produk ke AI?
+                </span>
+                <div className="grid grid-cols-2 gap-2 max-w-md">
+                  {(
+                    [
+                      { value: "tidak", label: "Tidak Ada Foto" },
+                      { value: "ada", label: "Ada Foto Lampiran" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setForm((prev) => ({
+                          ...prev,
+                          hasAttachmentPhoto: opt.value,
+                        }));
+                        setGeneratedPrompt(null);
+                      }}
+                      className={`px-3 py-2.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                        form.hasAttachmentPhoto === opt.value
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {form.hasAttachmentPhoto === "ada" && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3.5">
+                  <div className="space-y-1.5">
+                    <span className="block text-xs font-bold text-slate-700">
+                      Peran Foto Lampiran di Desain
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {BRIEF_ATTACHMENT_PHOTO_ROLES.map((roleOpt) => {
+                        const active =
+                          form.attachmentPhotoRole === roleOpt.value;
+                        return (
+                          <button
+                            key={roleOpt.value}
+                            type="button"
+                            onClick={() => {
+                              setForm((prev) => ({
+                                ...prev,
+                                attachmentPhotoRole: roleOpt.value,
+                              }));
+                              setGeneratedPrompt(null);
+                            }}
+                            className={`px-3 py-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                              active
+                                ? "bg-slate-900 text-white border-slate-900"
+                                : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
+                            }`}
+                          >
+                            <div className="text-xs font-bold leading-snug">
+                              {roleOpt.label}
+                            </div>
+                            <div
+                              className={`text-[10px] mt-0.5 leading-snug ${
+                                active ? "text-slate-300" : "text-slate-500"
+                              }`}
+                            >
+                              {roleOpt.shortDesc}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="brief_attachment_photo_note"
+                      className="block text-xs font-bold text-slate-700"
+                    >
+                      Catatan Subjek Foto Lampiran (Opsional)
+                    </label>
+                    <input
+                      id="brief_attachment_photo_note"
+                      type="text"
+                      value={form.attachmentPhotoNote}
+                      onChange={(e) => {
+                        setForm((prev) => ({
+                          ...prev,
+                          attachmentPhotoNote: e.target.value,
+                        }));
+                        setGeneratedPrompt(null);
+                      }}
+                      placeholder={`Contoh: ${purposePreset.suggestedPhotoNote}`}
+                      className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-cmyk-magenta focus:ring-1 focus:ring-cmyk-magenta"
+                    />
+                  </div>
+
+                  <p className="text-[11px] text-slate-500">
+                    Saat menempelkan prompt di Gemini/ChatGPT, unggah foto Anda bersamaan agar AI menempatkannya sesuai peran terpilih tanpa mengganggu keterbacaan teks.
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* SECTION 3: Teks & Detail Visual (Fields 8–13) */}
+          {/* SECTION 3: Teks & Detail Visual (adaptif per tipe media) */}
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-              <h3 className="font-display font-bold text-sm text-slate-900">
-                03. Isi Teks &amp; Arahan Warna Desain
-              </h3>
+              <div>
+                <h3 className="font-display font-bold text-sm text-slate-900">
+                  03. Isi Teks &amp; Arahan Warna Desain
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {mediaRule.fieldConfig.sectionHint}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={handleApplyPurposeSuggestions}
                 className="text-xs font-bold text-cmyk-magenta hover:text-cmyk-magenta-hover transition-colors cursor-pointer"
               >
-                Isi kolom kosong dengan contoh "{purposePreset.label.split(" / ")[0]}"
+                Isi kolom kosong dengan contoh &ldquo;
+                {purposePreset.label.split(" / ")[0]}&rdquo;
               </button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Field 8: Judul Utama */}
+              {/* Field: Judul Utama / Nama Brand */}
               <div className="space-y-1.5">
                 <label
                   htmlFor="brief_main_title"
                   className="block text-xs font-bold text-slate-700"
                 >
-                  8. Judul Utama *
+                  {mediaRule.fieldConfig.mainTitleLabel}
                 </label>
                 <input
                   id="brief_main_title"
@@ -717,7 +919,7 @@ export default function BriefBuilderModal({
                     setForm((prev) => ({ ...prev, mainTitle: e.target.value }));
                     setGeneratedPrompt(null);
                   }}
-                  placeholder={`Contoh: ${purposePreset.suggestedTitle}`}
+                  placeholder={`Contoh: ${mediaSuggestions.title}`}
                   className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-cmyk-magenta focus:ring-1 focus:ring-cmyk-magenta"
                 />
                 {showValidation && validation.titleError && (
@@ -727,13 +929,13 @@ export default function BriefBuilderModal({
                 )}
               </div>
 
-              {/* Field 9: Sub Judul */}
+              {/* Field: Sub Judul / Slogan */}
               <div className="space-y-1.5">
                 <label
                   htmlFor="brief_subtitle"
                   className="block text-xs font-bold text-slate-700"
                 >
-                  9. Sub Judul
+                  {mediaRule.fieldConfig.subtitleLabel}
                 </label>
                 <input
                   id="brief_subtitle"
@@ -743,76 +945,91 @@ export default function BriefBuilderModal({
                     setForm((prev) => ({ ...prev, subtitle: e.target.value }));
                     setGeneratedPrompt(null);
                   }}
-                  placeholder={`Contoh: ${purposePreset.suggestedSubtitle}`}
+                  placeholder={`Contoh: ${mediaSuggestions.subtitle}`}
                   className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-cmyk-magenta focus:ring-1 focus:ring-cmyk-magenta"
                 />
               </div>
             </div>
 
-            {/* Field 10: Detail Tambahan */}
-            <div className="space-y-1.5">
-              <label
-                htmlFor="brief_detail_text"
-                className="block text-xs font-bold text-slate-700"
-              >
-                10. Detail Teks Tambahan (Tanggal, Menu, Daftar Layanan, Harga, dll.)
-              </label>
-              <textarea
-                id="brief_detail_text"
-                rows={2}
-                value={form.detailText}
-                onChange={(e) => {
-                  setForm((prev) => ({ ...prev, detailText: e.target.value }));
-                  setGeneratedPrompt(null);
-                }}
-                placeholder={`Contoh: ${purposePreset.suggestedDetails}`}
-                className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-cmyk-magenta focus:ring-1 focus:ring-cmyk-magenta"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Field 11: Kontak / CTA */}
+            {/* Field: Detail Tambahan (Khusus Banner & Kertas) */}
+            {mediaRule.fieldConfig.showDetailText && (
               <div className="space-y-1.5">
                 <label
-                  htmlFor="brief_contact_cta"
+                  htmlFor="brief_detail_text"
                   className="block text-xs font-bold text-slate-700"
                 >
-                  11. Kontak / Alamat / CTA
+                  {mediaRule.fieldConfig.detailTextLabel}
                 </label>
-                <input
-                  id="brief_contact_cta"
-                  type="text"
-                  value={form.contactCta}
+                <textarea
+                  id="brief_detail_text"
+                  rows={2}
+                  value={form.detailText}
                   onChange={(e) => {
-                    setForm((prev) => ({ ...prev, contactCta: e.target.value }));
+                    setForm((prev) => ({
+                      ...prev,
+                      detailText: e.target.value,
+                    }));
                     setGeneratedPrompt(null);
                   }}
-                  placeholder={`Contoh: ${purposePreset.suggestedContact}`}
+                  placeholder={`Contoh: ${mediaSuggestions.details}`}
                   className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-cmyk-magenta focus:ring-1 focus:ring-cmyk-magenta"
                 />
               </div>
+            )}
 
-              {/* Field 12: Warna Dominan */}
+            <div
+              className={`grid grid-cols-1 ${
+                mediaRule.fieldConfig.showContactCta ? "md:grid-cols-2" : ""
+              } gap-4`}
+            >
+              {/* Field: Kontak / CTA (Banner, Kertas, dan opsional ringkas di Stiker) */}
+              {mediaRule.fieldConfig.showContactCta && (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="brief_contact_cta"
+                    className="block text-xs font-bold text-slate-700"
+                  >
+                    {mediaRule.fieldConfig.contactCtaLabel}
+                  </label>
+                  <input
+                    id="brief_contact_cta"
+                    type="text"
+                    value={form.contactCta}
+                    onChange={(e) => {
+                      setForm((prev) => ({
+                        ...prev,
+                        contactCta: e.target.value,
+                      }));
+                      setGeneratedPrompt(null);
+                    }}
+                    placeholder={`Contoh: ${mediaSuggestions.contact}`}
+                    className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-cmyk-magenta focus:ring-1 focus:ring-cmyk-magenta"
+                  />
+                </div>
+              )}
+
+              {/* Field: Warna Dominan */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="brief_dominant_colors"
                     className="block text-xs font-bold text-slate-700"
                   >
-                    12. Warna Dominan
+                    Warna Dominan (Opsional)
                   </label>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
                       setForm((prev) => ({
                         ...prev,
                         dominantColors: "Sesuaikan tema",
-                      }))
-                    }
-                    className="text-[10px] font-bold text-cmyk-magenta hover:underline cursor-pointer"
+                      }));
+                      setGeneratedPrompt(null);
+                    }}
+                    className="px-2 py-0.5 rounded-md text-[10px] font-bold text-cmyk-magenta bg-rose-50 hover:bg-rose-100 transition-colors cursor-pointer whitespace-nowrap"
                     id="brief-reset-colors"
                   >
-                    Rekomendasi ("Sesuaikan tema")
+                    Sesuaikan tema
                   </button>
                 </div>
                 <input
@@ -826,33 +1043,34 @@ export default function BriefBuilderModal({
                     }));
                     setGeneratedPrompt(null);
                   }}
-                  placeholder="Sesuaikan tema"
+                  placeholder={`Contoh: ${purposePreset.suggestedColorPlaceholder}`}
                   className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-cmyk-magenta focus:ring-1 focus:ring-cmyk-magenta"
                 />
               </div>
             </div>
 
-            {/* Field 13: Detail Background */}
+            {/* Field: Detail Background */}
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="brief_bg_detail"
                   className="block text-xs font-bold text-slate-700"
                 >
-                  13. Detail Background
+                  Detail Background (Opsional)
                 </label>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
                     setForm((prev) => ({
                       ...prev,
                       backgroundDetail: "Sesuaikan tema",
-                    }))
-                  }
-                  className="text-[10px] font-bold text-cmyk-magenta hover:underline cursor-pointer"
+                    }));
+                    setGeneratedPrompt(null);
+                  }}
+                  className="px-2 py-0.5 rounded-md text-[10px] font-bold text-cmyk-magenta bg-rose-50 hover:bg-rose-100 transition-colors cursor-pointer whitespace-nowrap"
                   id="brief-reset-bg"
                 >
-                  Rekomendasi ("Sesuaikan tema")
+                  Sesuaikan tema
                 </button>
               </div>
               <input
@@ -866,7 +1084,7 @@ export default function BriefBuilderModal({
                   }));
                   setGeneratedPrompt(null);
                 }}
-                placeholder="Sesuaikan tema"
+                placeholder={`Contoh: ${purposePreset.suggestedBackgroundPlaceholder}`}
                 className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-cmyk-magenta focus:ring-1 focus:ring-cmyk-magenta"
               />
             </div>
