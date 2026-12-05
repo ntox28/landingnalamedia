@@ -8,6 +8,7 @@ import ProductsTab from "./ProductsTab";
 import PortfolioTab from "./PortfolioTab";
 import TestimonialsTab from "./TestimonialsTab";
 import ArticlesTab from "./ArticlesTab";
+import BackupRestoreModal from "./BackupRestoreModal";
 
 interface DashboardPageProps {
   onNavigate: (route: AppRoute, hash?: string, slug?: string | null) => void;
@@ -46,6 +47,7 @@ export default function DashboardPage({
 
   // Dashboard UI state
   const [activeTab, setActiveTab] = useState<CmsTabKey>("settings");
+  const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [counts, setCounts] = useState<{
     products?: number;
     portfolio?: number;
@@ -515,6 +517,15 @@ export default function DashboardPage({
 
             <button
               type="button"
+              onClick={() => setIsBackupModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <LucideIcon name="Database" size={14} />
+              <span>Backup &amp; Restore</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => onNavigate("home")}
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -687,6 +698,15 @@ export default function DashboardPage({
           </div>
         </div>
       </div>
+
+      <BackupRestoreModal
+        isOpen={isBackupModalOpen}
+        onClose={() => setIsBackupModalOpen(false)}
+        onRestored={() => {
+          onContentMutated?.();
+          window.location.reload();
+        }}
+      />
     </div>
   );
 }
