@@ -6,6 +6,7 @@ import {
   fetchPublicLandingData,
   type PublicLandingData,
 } from "./lib/cms";
+import { Analytics } from "@vercel/analytics/react";
 import Header from "./components/Header";
 import Hero from "./components/Hero";
 import Services from "./components/Services";
@@ -206,6 +207,7 @@ export default function App() {
           onNavigate={handleNavigate}
           onContentMutated={refreshLandingData}
         />
+        <Analytics />
       </div>
     );
   }
@@ -290,6 +292,9 @@ export default function App() {
         onClose={() => setBriefModalOpen(false)}
         whatsappNumber={landingData.settings.whatsapp_number}
       />
+
+      {/* Vercel Web Analytics */}
+      <Analytics />
     </div>
   );
 }
