@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { Analytics } from "@vercel/analytics/react";
 import type { AppRoute } from "./types";
 import {
   DEFAULT_SITE_SETTINGS,
@@ -206,6 +207,7 @@ export default function App() {
           onNavigate={handleNavigate}
           onContentMutated={refreshLandingData}
         />
+        <Analytics />
       </div>
     );
   }
@@ -290,6 +292,9 @@ export default function App() {
         onClose={() => setBriefModalOpen(false)}
         whatsappNumber={landingData.settings.whatsapp_number}
       />
+
+      {/* Vercel Web Analytics */}
+      <Analytics />
     </div>
   );
 }
