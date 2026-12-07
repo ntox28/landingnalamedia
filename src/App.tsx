@@ -18,7 +18,7 @@ import DashboardPage from "./components/dashboard/DashboardPage";
 import Location from "./components/Location";
 import CTA from "./components/CTA";
 import Footer from "./components/Footer";
-import FloatingWhatsApp from "./components/FloatingWhatsApp";
+import FloatingAIChat from "./components/FloatingAIChat";
 import SaasPage from "./components/SaasPage";
 import LegalPage from "./components/LegalPage";
 import OrderTrackingPage from "./components/OrderTrackingPage";
@@ -281,8 +281,8 @@ export default function App() {
         onNavigate={handleNavigate}
       />
 
-      {/* CRO Conversion Optimized floating chat button */}
-      <FloatingWhatsApp whatsappNumber={landingData.settings.whatsapp_number} />
+      {/* AI Floating Chat Widget */}
+      <FloatingAIChat whatsappNumber={landingData.settings.whatsapp_number} />
 
       {/* Client-side Rule-based Brief & AI Prompt Builder Modal */}
       <BriefBuilderModal
