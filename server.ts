@@ -1,7 +1,7 @@
 import express from "express";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
-import { processChatRequest } from "./api/_lib/chatHandler";
+import { processChatRequest } from "./api/chat";
 
 dotenv.config();
 
