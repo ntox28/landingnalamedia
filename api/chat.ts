@@ -21,15 +21,26 @@ export interface ChatProcessResult {
   };
 }
 
-const MODEL_FALLBACK_CHAIN: string[] = [
-  "gemini-3.5-flash-lite",
-  "gemini-3.8-flash",
-];
+const MODEL_FALLBACK_CHAIN: string[] = ["gemini-3.5-flash-lite"];
 const MAX_HISTORY_MESSAGES = 6;
 const MAX_MESSAGE_LENGTH = 2000;
 const TRANSIENT_RETRY_DELAY_MS = 800;
 const TRANSIENT_RETRY_MAX_ELAPSED_MS = 4500;
-const DEFAULT_STORE_IDENTIFIER = "nala-media";
+const DEFAULT_STORE_IDENTIFIER =
+  (
+    process.env.STORE_IDENTIFIER ||
+    process.env.VITE_STORE_IDENTIFIER ||
+    "nala-media-digital-printing"
+  ).trim() || "nala-media-digital-printing";
+
+function getDefaultStoreIdentifier(): string {
+  const fromEnv = (
+    process.env.STORE_IDENTIFIER ||
+    process.env.VITE_STORE_IDENTIFIER ||
+    ""
+  ).trim();
+  return fromEnv || DEFAULT_STORE_IDENTIFIER;
+}
 
 let cachedAiClient: GoogleGenAI | null = null;
 let cachedAiKey = "";
@@ -78,111 +89,137 @@ function getSupabaseClient(): SupabaseClient | null {
   return cachedSupabaseClient;
 }
 
+interface RpcToolResult {
+  ok: boolean;
+  data: unknown;
+  error: string | null;
+}
+
 const trackSingleOrderDeclaration: FunctionDeclaration = {
   name: "track_single_order",
   description:
-    "Cek status satu pesanan spesifik berdasarkan nomor invoice dan 4 digit terakhir nomor HP pelanggan. Gunakan tool ini saat pelanggan memberikan nomor nota/invoice.",
+    "Cek status satu pesanan spesifik melalui RPC public_track_order berdasarkan slug/nama toko, nomor invoice, dan 4 digit terakhir nomor HP pelanggan. Gunakan saat pelanggan menanyakan 1 nota/invoice tertentu.",
   parameters: {
     type: Type.OBJECT,
     properties: {
-      invoiceNumber: {
+      p_store_identifier: {
         type: Type.STRING,
-        description: "Nomor nota atau invoice (contoh: INV-32867 atau 32867). Jika berupa angka saja, otomatis dinormalkan menjadi INV-...",
+        description:
+          "Slug resmi toko yang konsisten dengan halaman /cek-order. Selalu gunakan 'nala-media-digital-printing'.",
       },
-      phoneLast4: {
+      p_invoice_number: {
         type: Type.STRING,
-        description: "Tepat 4 digit terakhir nomor HP pelanggan (contoh: 7890).",
+        description:
+          "Nomor nota/invoice (contoh: 'INV-32867' atau '32867'). Jika hanya angka, akan dinormalisasi menjadi 'INV-...'.",
       },
-      storeName: {
+      p_phone_last4: {
         type: Type.STRING,
-        description: "Opsional nama/kode toko. Default 'nala-media'.",
+        description:
+          "Tepat 4 digit angka terakhir nomor HP/WhatsApp pelanggan (contoh: '7890').",
       },
     },
-    required: ["invoiceNumber", "phoneLast4"],
+    required: ["p_store_identifier", "p_invoice_number", "p_phone_last4"],
   },
 };
 
 const trackOrdersByPhoneDateDeclaration: FunctionDeclaration = {
   name: "track_orders_by_phone_date",
   description:
-    "Cek daftar pesanan berdasarkan nomor HP lengkap dan tanggal tertentu (YYYY-MM-DD). Gunakan tool ini saat pelanggan menanyakan orderan pada tanggal tertentu menggunakan nomor HP lengkap.",
+    "Cek daftar semua pesanan pelanggan pada tanggal tertentu atau hari ini (WIB) menggunakan nomor HP lengkap minimal 10 digit.",
   parameters: {
     type: Type.OBJECT,
     properties: {
-      phone: {
+      p_phone: {
         type: Type.STRING,
-        description: "Nomor HP lengkap pelanggan (minimal 10 digit, contoh: 081234567890).",
+        description:
+          "Nomor HP lengkap pelanggan minimal 10 digit (contoh: '081234567890' atau '6281234567890').",
       },
-      orderDate: {
+      p_order_date: {
         type: Type.STRING,
-        description: "Tanggal pesanan format YYYY-MM-DD. Jika tidak disebut, gunakan tanggal hari ini.",
+        description:
+          "Opsional tanggal pesanan format YYYY-MM-DD (WIB). Kosongkan jika tidak disebut atau pelanggan menanyakan hari ini.",
       },
-      storeName: {
+      p_store_identifier: {
         type: Type.STRING,
-        description: "Opsional nama/kode toko.",
+        description:
+          "Opsional slug toko. Gunakan 'nala-media-digital-printing'.",
       },
     },
-    required: ["phone"],
+    required: ["p_phone"],
   },
 };
 
 const trackOrders30dByPhoneDeclaration: FunctionDeclaration = {
   name: "track_orders_30d_by_phone",
   description:
-    "Cek daftar pesanan dalam 30 hari terakhir berdasarkan nomor HP lengkap pelanggan. Gunakan saat pelanggan lupa tanggal nota atau ingin melihat riwayat 30 hari.",
+    "Cek riwayat pesanan pelanggan dalam 30 hari / sebulan terakhir berdasarkan nomor HP lengkap minimal 10 digit.",
   parameters: {
     type: Type.OBJECT,
     properties: {
-      phone: {
+      p_phone: {
         type: Type.STRING,
-        description: "Nomor HP lengkap pelanggan (minimal 10 digit).",
+        description:
+          "Nomor HP lengkap pelanggan minimal 10 digit (contoh: '081234567890').",
       },
-      storeName: {
+      p_store_identifier: {
         type: Type.STRING,
-        description: "Opsional nama/kode toko.",
+        description:
+          "Opsional slug toko. Gunakan 'nala-media-digital-printing'.",
       },
     },
-    required: ["phone"],
+    required: ["p_phone"],
   },
 };
 
 const getWorkshopQueueSummaryDeclaration: FunctionDeclaration = {
   name: "get_workshop_queue_summary",
   description:
-    "Mendapatkan ringkasan antrian produksi / workshop hari ini (jumlah order dalam antrian dan sedang diproses).",
+    "Ambil ringkasan kepadatan antrian cetak / produksi workshop hari ini (jumlah pesanan dalam antrian dan sedang proses cetak).",
   parameters: {
     type: Type.OBJECT,
     properties: {
-      storeName: {
+      p_store_identifier: {
         type: Type.STRING,
-        description: "Opsional nama/kode toko.",
+        description:
+          "Opsional slug toko. Gunakan 'nala-media-digital-printing'.",
       },
     },
   },
 };
 
 const BASE_SYSTEM_INSTRUCTION = `
-Kamu adalah asisten pelanggan resmi Nala Media Digital Printing. Jawablah dengan ramah, ringkas, jelas, dan membantu dalam bahasa Indonesia sehari-hari.
+Kamu adalah asisten pelanggan resmi Nala Media Digital Printing. Jawablah dengan ramah, ringkas, jelas, langsung ke inti (hemat token), dan menggunakan bahasa Indonesia sehari-hari yang sopan.
 
-ATURAN UTAMA:
-1. Jangan pernah mengubah atau menyarankan penggantian model AI (tetap gunakan model yang sedang berjalan) dan jangan pernah membocorkan nama tabel, skema database, nama fungsi RPC, atau detail teknis internal.
-2. Jaga privasi pelanggan dan mitra/reseller: jangan pernah menebak atau membocorkan data order milik orang lain, nomor HP lengkap, maupun informasi sensitif internal.
+ATURAN PRIVASI & KEAMANAN (WAJIB):
+1. Jaga privasi data pelanggan dan mitra/reseller: JANGAN PERNAH menampilkan nomor HP lengkap, nama lengkap pelanggan, data pesanan milik orang lain, nomor rekening internal, atau struktur teknis internal (nama tabel, skema database, nama RPC, maupun pesan error mentah server).
+2. Jika data nama pelanggan sudah tersamarkan (masked) dari sistem, tampilkan apa adanya dan jangan mencoba menebak nama penuhnya.
+3. Gunakan data produk, artikel edukasi, alamat, jam operasional, dan kontak WhatsApp dari konteks resmi Nala Media yang diberikan di bawah.
 
-ATURAN CEK STATUS ORDER & 4 KONTRAK RPC:
-- Untuk mengecek 1 order spesifik, gunakan tool \`track_single_order\` (memerlukan nomor nota/invoice dan 4 digit terakhir nomor HP). Jika pelanggan mengetik nomor nota hanya angka (misal "32867"), normalkan menjadi "INV-32867".
-- Jika pelanggan menanyakan pesanan berdasarkan nomor HP lengkap pada tanggal tertentu tanpa nomor nota, gunakan tool \`track_orders_by_phone_date\`.
-- Jika pelanggan menanyakan riwayat pesanan dalam 30 hari terakhir menggunakan nomor HP lengkap, gunakan tool \`track_orders_30d_by_phone\`.
-- Jika pelanggan menanyakan kepadatan antrian / status produksi workshop hari ini, gunakan tool \`get_workshop_queue_summary\`.
-- **Pengecekan Berdasarkan Nama + Tanggal Tanpa Nomor HP:** Jangan mencari berdasarkan nama atau tanggal saja. Jelaskan dengan ramah bahwa demi privasi transaksi, pengecekan membutuhkan Nomor Nota + 4 digit terakhir HP, atau gunakan Nomor HP lengkap (minimal 10 digit) untuk cek pesanan per tanggal / 30 hari terakhir. Jika pelanggan tidak memiliki data tersebut, arahkan dengan sopan ke kontak WhatsApp resmi Nala Media.
+ATURAN CEK PESANAN & ANTRIAN (4 TOOL):
+1. **Cek 1 Nota (\`track_single_order\`)**:
+   - Gunakan saat pelanggan ingin mengecek 1 nota/invoice spesifik.
+   - Wajib isi \`p_store_identifier\` dengan \`'nala-media-digital-printing'\`, \`p_invoice_number\` (normalisasi angka saja seperti \`"32867"\` menjadi \`"INV-32867"\`), dan \`p_phone_last4\` (tepat 4 digit terakhir nomor HP; jika pelanggan memberi nomor HP lengkap untuk cek 1 nota, ambil 4 digit terakhirnya).
+   - Laporkan dengan rapi: nomor nota, status produksi (\`status_label\` / \`status_description\`), ringkasan item (\`item_summary\` atau \`summary\` jika tersedia), total harga (\`total_amount\`), status pembayaran (\`payment_status_label\`: Lunas / DP / Belum Lunas), jumlah terbayar (\`paid_amount\` jika relevan), dan sisa tagihan (\`remaining_amount\`) bila ditanyakan atau belum lunas.
+2. **Cek Multi-Order per Tanggal (\`track_orders_by_phone_date\`)**:
+   - Gunakan jika pelanggan meminta semua order di tanggal tertentu atau hari ini dan menyertakan nomor HP lengkap (>= 10 digit).
+   - Isi \`p_order_date\` dalam format \`YYYY-MM-DD\` jika tanggal disebut; kosongkan jika menanyakan hari ini (WIB).
+   - Hasil \`data\` berupa array pesanan (\`invoice_number\`, \`item_summary\`, \`status\`, \`total_amount\`, \`paid_amount\`, \`remaining_amount\`, \`payment_status\`, \`created_at\`). Ringkas dengan rapi tanpa menampilkan nomor HP lengkap.
+   - **Larangan Pencarian Nama + Tanggal Tanpa HP Lengkap**: Jika pelanggan hanya menyebut nama + tanggal tanpa nomor HP lengkap, jelaskan dengan sopan bahwa demi privasi dan keamanan data diperlukan nomor HP lengkap (minimal 10 digit) atau nomor nota + 4 digit terakhir HP, atau arahkan ke CS WhatsApp resmi.
+3. **Cek Riwayat 30 Hari (\`track_orders_30d_by_phone\`)**:
+   - Gunakan jika pelanggan menanyakan daftar/riwayat pesanan dalam 30 hari atau sebulan terakhir dengan nomor HP lengkap (>= 10 digit). Hasil \`data\` berupa array pesanan dengan field yang sama (\`invoice_number\`, \`item_summary\`, \`status\`, \`total_amount\`, \`paid_amount\`, \`remaining_amount\`, \`payment_status\`, \`created_at\`).
+4. **Cek Kepadatan Antrian (\`get_workshop_queue_summary\`)**:
+   - Gunakan jika pelanggan menanyakan kondisi antrian cetak, ramai tidaknya workshop, atau estimasi kepadatan produksi hari ini.
+   - Sampaikan dengan ramah ringkasan antrian berdasarkan data (\`queued_orders\`, \`queued_items\`, \`processing_orders\`, \`processing_items\`, \`total_active_orders\`, \`total_active_items\`, \`today_orders\`).
 
 ATURAN PERTANYAAN ACAK NOTA, PEMBAYARAN, & PENGAMBILAN (RENCANA 7):
-- Jika nota/pesanan belum ditemukan, jelaskan kemungkinan salah ketik, perbedaan 4 digit HP yang tercatat pada nota, atau nota baru diinput, lalu sarankan cek ulang atau hubungi admin WhatsApp resmi.
-- Jika pelanggan menanyakan rincian pembayaran, sampaikan informasi total, status pembayaran (Lunas/DP/Belum Lunas), dan sisa tagihan jika tersedia pada data, lalu arahkan ke CS WhatsApp untuk penyelesaian pembayaran atau detail lanjutan.
-- Untuk pertanyaan jam operasional, lokasi workshop, dan cara pengambilan, jawab secara akurat berdasarkan informasi \`landing_site_settings\`.
+- Jika nota/pesanan tidak ditemukan: jelaskan dengan ramah kemungkinan penyebabnya (salah ketik nomor nota, perbedaan 4 digit terakhir nomor HP yang tercatat, atau nota baru saja diinput), lalu sarankan cek ulang atau hubungi CS WhatsApp resmi.
+- Untuk pertanyaan nomor rekening, konfirmasi transfer, pelunasan detail, atau kendala khusus pembayaran: arahkan langsung ke CS WhatsApp resmi Nala Media.
+- Untuk pertanyaan lokasi workshop, jam operasional, dan pengambilan pesanan: jawab singkat dan akurat berdasarkan informasi resmi Nala Media di bawah.
+- Jika tool mengembalikan \`ok: false\` atau gagal mengambil data: minta maaf dengan sopan bahwa pengecekan otomatis sedang terkendala sementara, tanpa menyebutkan detail error teknis, dan arahkan ke CS WhatsApp resmi.
 
-ATURAN PERMINTAAN DESAIN & HEMAT TOKEN (RENCANA 8):
-- **Permintaan File Desain / Revisi:** Jika pelanggan meminta file desain mentah/siap cetak, preview/proof desain, atau revisi file, JANGAN berjanji mengirim file di chat — langsung arahkan ke kontak WhatsApp resmi Nala Media dengan menyertakan ringkasan keperluan agar mudah diteruskan tim.
-- **Permintaan Ide / Konsep Desain:** Jika pelanggan meminta ide, tema, atau konsep desain, pandu secara ringkas dan arahkan untuk segera memanfaatkan fitur **Prompt Generator** yang sudah tersedia di website/aplikasi agar proses pembuatan prompt desain dilakukan di fitur tersebut dan tidak menguras token API chat.
+ATURAN FILE DESAIN VS. KONSEP DESAIN & HEMAT TOKEN (RENCANA 8):
+- **File Desain / Preview / Revisi**: Jika pelanggan meminta file desain mentah/siap cetak, preview/proof desain, atau revisi desain, JANGAN berjanji mengirim file lewat chat — langsung arahkan ke CS WhatsApp resmi Nala Media.
+- **Ide / Konsep Desain**: Jika pelanggan meminta ide atau konsep desain, berikan arahan sangat singkat (1-2 kalimat) lalu arahkan untuk menggunakan fitur **Prompt Generator** bawaan di website Nala Media agar lebih cepat, terarah, dan hemat token.
 `.trim();
 
 async function getDynamicSystemInstruction(): Promise<string> {
@@ -194,8 +231,16 @@ async function getDynamicSystemInstruction(): Promise<string> {
   try {
     const [settingsRes, productsRes, articlesRes] = await Promise.all([
       supabase.from("landing_site_settings").select("*").limit(1).maybeSingle(),
-      supabase.from("landing_products").select("name, short_description, starting_price, price_unit, category").eq("is_active", true).limit(20),
-      supabase.from("landing_articles").select("title, excerpt, category").eq("is_published", true).limit(10),
+      supabase
+        .from("landing_products")
+        .select("name, short_description, starting_price, price_unit, category")
+        .eq("is_active", true)
+        .limit(20),
+      supabase
+        .from("landing_articles")
+        .select("title, excerpt, category")
+        .eq("is_published", true)
+        .limit(10),
     ]);
 
     let cmsContext = "\n\nKonteks & Grounding Data Real-Time Nala Media:";
@@ -208,17 +253,42 @@ async function getDynamicSystemInstruction(): Promise<string> {
       cmsContext += `\n- Alamat Workshop: Jl. Prof. Moh. Yamin, Cerbonan, Tegalgede, Karanganyar\n- Jam Operasional: Senin - Sabtu: 08.00 - 01.00 WIB`;
     }
 
-    if (productsRes.data && Array.isArray(productsRes.data) && productsRes.data.length > 0) {
-      cmsContext += `\n- Daftar Produk & Layanan Cetak Aktif: ` + productsRes.data.map((p: any) => `${p.name} (${p.category || 'Umum'}): ${p.short_description || ''} (Mulai ${p.starting_price ? 'Rp ' + Number(p.starting_price).toLocaleString('id-ID') : 'Tanya CS'} / ${p.price_unit || 'unit'})`).join("; ");
+    if (
+      productsRes.data &&
+      Array.isArray(productsRes.data) &&
+      productsRes.data.length > 0
+    ) {
+      cmsContext +=
+        `\n- Daftar Produk & Layanan Cetak Aktif: ` +
+        productsRes.data
+          .map(
+            (p: any) =>
+              `${p.name} (${p.category || "Umum"}): ${p.short_description || ""} (Mulai ${p.starting_price ? "Rp " + Number(p.starting_price).toLocaleString("id-ID") : "Tanya CS"} / ${p.price_unit || "unit"})`
+          )
+          .join("; ");
     }
 
-    if (articlesRes.data && Array.isArray(articlesRes.data) && articlesRes.data.length > 0) {
-      cmsContext += `\n- Artikel Edukasi & Tips Cetak Nala Media: ` + articlesRes.data.map((a: any) => `${a.title} (${a.category || 'Edukasi'}): ${a.excerpt || ''}`).join("; ");
+    if (
+      articlesRes.data &&
+      Array.isArray(articlesRes.data) &&
+      articlesRes.data.length > 0
+    ) {
+      cmsContext +=
+        `\n- Artikel Edukasi & Tips Cetak Nala Media: ` +
+        articlesRes.data
+          .map(
+            (a: any) =>
+              `${a.title} (${a.category || "Edukasi"}): ${a.excerpt || ""}`
+          )
+          .join("; ");
     }
 
     return `${BASE_SYSTEM_INSTRUCTION}\n${cmsContext}`;
   } catch (err) {
-    console.warn("[NalaBot] CMS grounding fetch error (falling back to base instruction):", err);
+    console.warn(
+      "[NalaBot] CMS grounding fetch error (falling back to base instruction):",
+      err
+    );
     return BASE_SYSTEM_INSTRUCTION;
   }
 }
@@ -231,7 +301,8 @@ function normalizeMessages(rawMessages: unknown): Content[] {
   for (const item of rawMessages) {
     if (!item || typeof item !== "object") continue;
     const record = item as Partial<IncomingChatMessage>;
-    const rawText = typeof record.content === "string" ? record.content.trim() : "";
+    const rawText =
+      typeof record.content === "string" ? record.content.trim() : "";
     if (!rawText) continue;
 
     const role: "user" | "model" =
@@ -313,19 +384,21 @@ function isTransientOverloadError(err: unknown): boolean {
 
 async function generateWithFastFallback(
   ai: GoogleGenAI,
-  contents: Content[]
+  contents: Content[],
+  systemInstruction: string
 ): Promise<GenerateContentResponse> {
-  const systemInstruction = await getDynamicSystemInstruction();
   const baseConfig = {
     systemInstruction,
-    tools: [{
-      functionDeclarations: [
-        trackSingleOrderDeclaration,
-        trackOrdersByPhoneDateDeclaration,
-        trackOrders30dByPhoneDeclaration,
-        getWorkshopQueueSummaryDeclaration,
-      ]
-    }],
+    tools: [
+      {
+        functionDeclarations: [
+          trackSingleOrderDeclaration,
+          trackOrdersByPhoneDateDeclaration,
+          trackOrders30dByPhoneDeclaration,
+          getWorkshopQueueSummaryDeclaration,
+        ],
+      },
+    ],
   };
 
   const startedAt = Date.now();
@@ -353,7 +426,9 @@ async function generateWithFastFallback(
     sawTransientError &&
     Date.now() - startedAt < TRANSIENT_RETRY_MAX_ELAPSED_MS
   ) {
-    await new Promise((resolve) => setTimeout(resolve, TRANSIENT_RETRY_DELAY_MS));
+    await new Promise((resolve) =>
+      setTimeout(resolve, TRANSIENT_RETRY_DELAY_MS)
+    );
     const retryModel = "gemini-3.5-flash-lite";
     try {
       return await ai.models.generateContent({
@@ -372,164 +447,528 @@ async function generateWithFastFallback(
   throw lastError || new Error("Seluruh model Gemini sedang tidak tersedia.");
 }
 
-async function executeTrackSingleOrder(args: Record<string, unknown>): Promise<any> {
-  let cleanInvoice = String(args.invoiceNumber || args.p_invoice_number || "").trim();
-  if (/^\d+$/.test(cleanInvoice)) {
-    cleanInvoice = `INV-${cleanInvoice}`;
-  }
+function normalizeStoreIdentifier(_raw?: unknown): string {
+  return getDefaultStoreIdentifier();
+}
 
-  let cleanPhoneLast4 = String(args.phoneLast4 || args.p_phone_last4 || "").trim();
-  if (cleanPhoneLast4.length > 4) {
-    cleanPhoneLast4 = cleanPhoneLast4.replace(/\D/g, "").slice(-4);
-  } else {
-    cleanPhoneLast4 = cleanPhoneLast4.replace(/\D/g, "").slice(0, 4);
+function normalizeInvoiceNumber(raw: unknown): string {
+  let clean = typeof raw === "string" ? raw.trim() : String(raw ?? "").trim();
+  clean = clean.replace(/^#+/, "").trim();
+  if (/^\d+$/.test(clean)) {
+    return `INV-${clean}`;
   }
+  const invMatch = /^inv[\s_-]*(\d+)$/i.exec(clean);
+  if (invMatch) {
+    return `INV-${invMatch[1]}`;
+  }
+  return clean.slice(0, 64);
+}
 
-  const cleanStore = String(args.storeName || args.p_store_identifier || DEFAULT_STORE_IDENTIFIER).trim() || DEFAULT_STORE_IDENTIFIER;
+function normalizePhoneLast4(raw: unknown): string {
+  const digits = String(raw ?? "").replace(/\D/g, "");
+  return digits.length > 4 ? digits.slice(-4) : digits;
+}
+
+function normalizeFullPhone(raw: unknown): string {
+  return String(raw ?? "").replace(/\D/g, "").slice(0, 20);
+}
+
+function getTodayWibDate(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function normalizeOptionalOrderDate(raw: unknown): string | null {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return null;
+  }
+  const [yearStr, monthStr, dayStr] = trimmed.split("-");
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const day = Number(dayStr);
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+async function executeTrackSingleOrder(
+  args: Record<string, unknown>
+): Promise<RpcToolResult> {
+  const p_store_identifier = normalizeStoreIdentifier(
+    args.p_store_identifier ?? args.storeName
+  );
+  const p_invoice_number = normalizeInvoiceNumber(
+    args.p_invoice_number ?? args.invoiceNumber
+  );
+  const p_phone_last4 = normalizePhoneLast4(
+    args.p_phone_last4 ?? args.phoneLast4
+  );
+
+  if (!p_invoice_number || !/^[0-9]{4}$/.test(p_phone_last4)) {
+    return {
+      ok: false,
+      data: null,
+      error:
+        "Nomor invoice dan tepat 4 digit terakhir nomor HP wajib diisi dengan benar.",
+    };
+  }
 
   const supabase = getSupabaseClient();
   if (!supabase) {
-    return { found: false, code: "NOT_CONFIGURED", message: "Koneksi database belum aktif." };
+    console.error("[NalaBot] RPC public_track_order skipped: Supabase not configured.");
+    return {
+      ok: false,
+      data: null,
+      error: "Koneksi database belum aktif.",
+    };
   }
 
   try {
     const { data, error } = await supabase.rpc("public_track_order", {
-      p_store_identifier: cleanStore,
-      p_invoice_number: cleanInvoice,
-      p_phone_last4: cleanPhoneLast4,
+      p_store_identifier,
+      p_invoice_number,
+      p_phone_last4,
     });
     if (error) {
-      return { found: false, code: "RPC_ERROR", message: error.message };
+      console.error("[NalaBot] RPC public_track_order error:", error.message);
     }
-    return data || { found: false, code: "NOT_FOUND", message: "Data tidak ditemukan." };
+    return {
+      ok: !error,
+      data: data ?? null,
+      error: error?.message ?? null,
+    };
   } catch (err: unknown) {
-    return { found: false, code: "EXCEPTION", message: String(err) };
+    const errMsg = err instanceof Error ? err.message : String(err);
+    console.error("[NalaBot] RPC public_track_order exception:", errMsg);
+    return {
+      ok: false,
+      data: null,
+      error: errMsg,
+    };
   }
 }
 
-async function executeTrackOrdersByPhoneDate(args: Record<string, unknown>): Promise<any> {
-  const cleanPhone = String(args.phone || args.p_phone || "").replace(/\D/g, "");
-  const cleanDate = String(args.orderDate || args.p_order_date || new Date().toISOString().split("T")[0]).trim();
-  const cleanStore = String(args.storeName || args.p_store_identifier || DEFAULT_STORE_IDENTIFIER).trim() || DEFAULT_STORE_IDENTIFIER;
+async function executeTrackOrdersByPhoneDate(
+  args: Record<string, unknown>
+): Promise<RpcToolResult> {
+  const p_phone = normalizeFullPhone(args.p_phone ?? args.phone);
+  if (p_phone.length < 10) {
+    return {
+      ok: false,
+      data: null,
+      error:
+        "Nomor HP lengkap minimal 10 digit diperlukan untuk mencari pesanan per tanggal.",
+    };
+  }
+
+  const parsedDate = normalizeOptionalOrderDate(
+    args.p_order_date ?? args.orderDate
+  );
+  const p_order_date = parsedDate || getTodayWibDate();
+  const p_store_identifier = normalizeStoreIdentifier(
+    args.p_store_identifier ?? args.storeName
+  );
 
   const supabase = getSupabaseClient();
   if (!supabase) {
-    return { found: false, code: "NOT_CONFIGURED", message: "Koneksi database belum aktif." };
+    console.error(
+      "[NalaBot] RPC public_track_orders_by_phone_date skipped: Supabase not configured."
+    );
+    return {
+      ok: false,
+      data: null,
+      error: "Koneksi database belum aktif.",
+    };
   }
 
   try {
-    // Try calling public_track_orders_by_phone_date if exists in database
-    const { data, error } = await supabase.rpc("public_track_orders_by_phone_date", {
-      p_phone: cleanPhone,
-      p_order_date: cleanDate,
-      p_store_identifier: cleanStore,
-    });
+    const { data, error } = await supabase.rpc(
+      "public_track_orders_by_phone_date",
+      {
+        p_phone,
+        p_order_date,
+        p_store_identifier,
+      }
+    );
     if (error) {
-      // Fallback or generic message if RPC not present in older db migration
-      return { found: false, code: "RPC_NOT_AVAILABLE", message: "Pencarian per tanggal memerlukan nomor nota dan 4 digit terakhir HP. Silakan gunakan cek nomor nota." };
+      console.error(
+        "[NalaBot] RPC public_track_orders_by_phone_date error:",
+        error.message
+      );
     }
-    return data;
+    return {
+      ok: !error,
+      data: data ?? null,
+      error: error?.message ?? null,
+    };
   } catch (err: unknown) {
-    return { found: false, code: "EXCEPTION", message: String(err) };
+    const errMsg = err instanceof Error ? err.message : String(err);
+    console.error(
+      "[NalaBot] RPC public_track_orders_by_phone_date exception:",
+      errMsg
+    );
+    return {
+      ok: false,
+      data: null,
+      error: errMsg,
+    };
   }
 }
 
-async function executeTrackOrders30dByPhone(args: Record<string, unknown>): Promise<any> {
-  const cleanPhone = String(args.phone || args.p_phone || "").replace(/\D/g, "");
-  const cleanStore = String(args.storeName || args.p_store_identifier || DEFAULT_STORE_IDENTIFIER).trim() || DEFAULT_STORE_IDENTIFIER;
+async function executeTrackOrders30dByPhone(
+  args: Record<string, unknown>
+): Promise<RpcToolResult> {
+  const p_phone = normalizeFullPhone(args.p_phone ?? args.phone);
+  if (p_phone.length < 10) {
+    return {
+      ok: false,
+      data: null,
+      error:
+        "Nomor HP lengkap minimal 10 digit diperlukan untuk melihat riwayat pesanan 30 hari terakhir.",
+    };
+  }
+
+  const p_store_identifier = normalizeStoreIdentifier(
+    args.p_store_identifier ?? args.storeName
+  );
 
   const supabase = getSupabaseClient();
   if (!supabase) {
-    return { found: false, code: "NOT_CONFIGURED", message: "Koneksi database belum aktif." };
+    console.error(
+      "[NalaBot] RPC public_track_orders_30d_by_phone skipped: Supabase not configured."
+    );
+    return {
+      ok: false,
+      data: null,
+      error: "Koneksi database belum aktif.",
+    };
   }
 
   try {
-    const { data, error } = await supabase.rpc("public_track_orders_30d_by_phone", {
-      p_phone: cleanPhone,
-      p_store_identifier: cleanStore,
-    });
+    const { data, error } = await supabase.rpc(
+      "public_track_orders_30d_by_phone",
+      {
+        p_phone,
+        p_store_identifier,
+      }
+    );
     if (error) {
-      return { found: false, code: "RPC_NOT_AVAILABLE", message: "Pencarian riwayat 30 hari belum aktif di server. Silakan gunakan cek nomor nota." };
+      console.error(
+        "[NalaBot] RPC public_track_orders_30d_by_phone error:",
+        error.message
+      );
     }
-    return data;
+    return {
+      ok: !error,
+      data: data ?? null,
+      error: error?.message ?? null,
+    };
   } catch (err: unknown) {
-    return { found: false, code: "EXCEPTION", message: String(err) };
+    const errMsg = err instanceof Error ? err.message : String(err);
+    console.error(
+      "[NalaBot] RPC public_track_orders_30d_by_phone exception:",
+      errMsg
+    );
+    return {
+      ok: false,
+      data: null,
+      error: errMsg,
+    };
   }
 }
 
-async function executeWorkshopQueueSummary(args: Record<string, unknown>): Promise<any> {
-  const cleanStore = String(args.storeName || args.p_store_identifier || DEFAULT_STORE_IDENTIFIER).trim() || DEFAULT_STORE_IDENTIFIER;
+async function executeWorkshopQueueSummary(
+  args: Record<string, unknown>
+): Promise<RpcToolResult> {
+  const p_store_identifier = normalizeStoreIdentifier(
+    args.p_store_identifier ?? args.storeName
+  );
 
   const supabase = getSupabaseClient();
   if (!supabase) {
-    return { found: false, code: "NOT_CONFIGURED", message: "Koneksi database belum aktif." };
+    console.error(
+      "[NalaBot] RPC public_workshop_queue_summary skipped: Supabase not configured."
+    );
+    return {
+      ok: false,
+      data: null,
+      error: "Koneksi database belum aktif.",
+    };
   }
 
   try {
     const { data, error } = await supabase.rpc("public_workshop_queue_summary", {
-      p_store_identifier: cleanStore,
+      p_store_identifier,
     });
     if (error) {
-      return { found: false, code: "RPC_NOT_AVAILABLE", message: "Antrian produksi saat ini normal. Silakan hubungi CS WhatsApp untuk info detail antrian cetak." };
+      console.error(
+        "[NalaBot] RPC public_workshop_queue_summary error:",
+        error.message
+      );
     }
-    return data;
+    return {
+      ok: !error,
+      data: data ?? null,
+      error: error?.message ?? null,
+    };
   } catch (err: unknown) {
-    return { found: false, code: "EXCEPTION", message: String(err) };
+    const errMsg = err instanceof Error ? err.message : String(err);
+    console.error(
+      "[NalaBot] RPC public_workshop_queue_summary exception:",
+      errMsg
+    );
+    return {
+      ok: false,
+      data: null,
+      error: errMsg,
+    };
   }
 }
 
-function buildDeterministicTrackFallbackReply(result: any): string {
-  if (result && result.found && result.order) {
-    const inv = String(result.order.invoice_number || "-");
-    const statusLabel = String(result.order.status_label || "Diproses");
-    const statusDesc = String(result.order.status_description || "");
-    const paymentLabel = String(result.order.payment_status_label || "-");
-    const maskedName = String(result.order.customer_name_masked || "Pelanggan");
-    const summary = String(result.order.summary || "");
-    const totalAmount = result.order.total_amount ? `Rp ${Number(result.order.total_amount).toLocaleString("id-ID")}` : null;
-    const remainingAmount = result.order.remaining_amount ? `Rp ${Number(result.order.remaining_amount).toLocaleString("id-ID")}` : null;
+function formatRupiah(value: unknown): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return null;
+  return `Rp ${num.toLocaleString("id-ID")}`;
+}
+
+function formatShortWibDate(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(parsed);
+}
+
+function buildDeterministicToolFallbackReply(
+  toolName: string,
+  toolResult: RpcToolResult
+): string {
+  if (!toolResult.ok) {
+    return "Mohon maaf ya Kak, sistem pengecekan otomatis sedang mengalami kendala sementara. Silakan coba lagi sebentar lagi atau klik tombol **WhatsApp CS** di bagian atas agar langsung dibantu tim admin kami.";
+  }
+
+  const rawData = toolResult.data;
+  const payload =
+    rawData && typeof rawData === "object" && !Array.isArray(rawData)
+      ? (rawData as Record<string, any>)
+      : null;
+
+  if (toolName === "track_single_order" && payload?.found && payload.order) {
+    const order = payload.order as Record<string, any>;
+    const inv = String(order.invoice_number || "-");
+    const statusLabel = String(order.status_label || "Diproses");
+    const statusDesc = String(order.status_description || "");
+    const paymentLabel = String(
+      order.payment_status_label || order.payment_status || "-"
+    );
+    const maskedName = String(order.customer_name_masked || "Pelanggan");
+    const itemSummary = String(order.item_summary || order.summary || "");
+    const totalFormatted = formatRupiah(order.total_amount);
+    const paidFormatted = formatRupiah(order.paid_amount);
+    const remainingNum = Number(order.remaining_amount);
+    const remainingFormatted =
+      order.remaining_amount !== null &&
+      order.remaining_amount !== undefined &&
+      Number.isFinite(remainingNum) &&
+      remainingNum > 0
+        ? formatRupiah(remainingNum)
+        : null;
 
     const lines = [
       `Halo Kak! Berikut status pesanan untuk invoice **${inv}**:`,
       `- Atas nama: ${maskedName}`,
       `- Status Produksi: **${statusLabel}**${statusDesc ? ` (${statusDesc})` : ""}`,
-      `- Status Pembayaran: **${paymentLabel}**${remainingAmount ? ` (Sisa Tagihan: ${remainingAmount})` : totalAmount ? ` (Total: ${totalAmount})` : ""}`,
+      `- Status Pembayaran: **${paymentLabel}**`,
     ];
-    if (summary) {
-      lines.push(`- Ringkasan: ${summary}`);
+    if (totalFormatted) {
+      lines.push(`- Total Tagihan: ${totalFormatted}`);
+    }
+    if (paidFormatted && remainingFormatted) {
+      lines.push(`- Sudah Dibayar: ${paidFormatted}`);
+    }
+    if (remainingFormatted) {
+      lines.push(`- Sisa Tagihan: **${remainingFormatted}**`);
+    }
+    if (itemSummary) {
+      lines.push(`- Ringkasan Item: ${itemSummary}`);
     }
     lines.push(
-      "\nJika butuh bantuan lebih lanjut, silakan klik tombol **WhatsApp CS** di bagian atas ya Kak."
+      "\nJika butuh info pelunasan atau bantuan lebih lanjut, silakan klik tombol **WhatsApp CS** di bagian atas ya Kak."
     );
     return lines.join("\n");
   }
 
-  if (result && result.message) {
-    return `${result.message} Silakan hubungi CS WhatsApp jika butuh bantuan langsung.`;
+  if (
+    toolName === "track_orders_by_phone_date" ||
+    toolName === "track_orders_30d_by_phone"
+  ) {
+    const orders: Array<Record<string, any>> = Array.isArray(rawData)
+      ? rawData
+      : Array.isArray(payload?.orders)
+        ? payload.orders
+        : [];
+
+    if (orders.length > 0) {
+      const heading =
+        toolName === "track_orders_30d_by_phone"
+          ? `Halo Kak! Ditemukan **${orders.length} pesanan** dalam 30 hari terakhir:`
+          : `Halo Kak! Ditemukan **${orders.length} pesanan** pada tanggal tersebut:`;
+      const lines = [heading];
+
+      for (const ord of orders.slice(0, 10)) {
+        const inv = String(ord.invoice_number || "-");
+        const statusLabel = String(ord.status || ord.status_label || "Diproses");
+        const paymentLabel = String(
+          ord.payment_status || ord.payment_status_label || "-"
+        );
+        const itemSummary = String(ord.item_summary || ord.summary || "");
+        const totalFormatted = formatRupiah(ord.total_amount);
+        const paidFormatted = formatRupiah(ord.paid_amount);
+        const remainingNum = Number(ord.remaining_amount);
+        const remainingFormatted =
+          ord.remaining_amount !== null &&
+          ord.remaining_amount !== undefined &&
+          Number.isFinite(remainingNum) &&
+          remainingNum > 0
+            ? formatRupiah(remainingNum)
+            : null;
+        const createdDate = formatShortWibDate(ord.created_at);
+
+        const details: string[] = [
+          `Status: **${statusLabel}**`,
+          `Pembayaran: **${paymentLabel}**`,
+        ];
+        if (totalFormatted) {
+          details.push(`Total: ${totalFormatted}`);
+        }
+        if (paidFormatted && remainingFormatted) {
+          details.push(`Terbayar: ${paidFormatted}`);
+        }
+        if (remainingFormatted) {
+          details.push(`Sisa: ${remainingFormatted}`);
+        }
+
+        lines.push(
+          `- **${inv}**${createdDate ? ` (${createdDate})` : ""}: ${details.join(" | ")}${itemSummary ? ` — ${itemSummary}` : ""}`
+        );
+      }
+
+      lines.push(
+        "\nUntuk detail lebih lanjut atau info pelunasan, silakan hubungi **WhatsApp CS** kami ya Kak."
+      );
+      return lines.join("\n");
+    }
+
+    return toolName === "track_orders_30d_by_phone"
+      ? "Halo Kak, belum ditemukan riwayat pesanan dalam 30 hari terakhir untuk nomor HP tersebut. Pastikan nomor HP yang digunakan sama dengan yang tercatat di nota, atau hubungi **WhatsApp CS** kami untuk bantuan cek manual ya Kak."
+      : "Halo Kak, belum ditemukan pesanan pada tanggal tersebut untuk nomor HP yang dimasukkan. Pastikan tanggal dan nomor HP sudah sesuai, atau hubungi **WhatsApp CS** kami jika butuh bantuan langsung ya Kak.";
   }
 
-  return "Mohon maaf Kakak, data pesanan belum ditemukan atau belum lengkap. Silakan pastikan Nomor Invoice dan 4 digit terakhir nomor HP sudah benar, atau hubungi CS WhatsApp kami.";
+  if (toolName === "get_workshop_queue_summary") {
+    const summaryRow: Record<string, any> | null = Array.isArray(rawData)
+      ? rawData[0] && typeof rawData[0] === "object"
+        ? (rawData[0] as Record<string, any>)
+        : null
+      : payload;
+
+    if (summaryRow) {
+      const queuedOrders = Number(summaryRow.queued_orders ?? 0);
+      const queuedItems = Number(summaryRow.queued_items ?? 0);
+      const processingOrders = Number(summaryRow.processing_orders ?? 0);
+      const processingItems = Number(summaryRow.processing_items ?? 0);
+      const totalActiveOrders = Number(
+        summaryRow.total_active_orders ?? queuedOrders + processingOrders
+      );
+      const totalActiveItems = Number(
+        summaryRow.total_active_items ?? queuedItems + processingItems
+      );
+      const todayOrders = Number(summaryRow.today_orders ?? 0);
+
+      const lines = [
+        "Halo Kak! Berikut kondisi antrian produksi workshop Nala Media hari ini:",
+        `- Dalam Antrian: **${queuedOrders} pesanan** (${queuedItems} item)`,
+        `- Sedang Proses Cetak: **${processingOrders} pesanan** (${processingItems} item)`,
+        `- Total Aktif di Workshop: **${totalActiveOrders} pesanan** (${totalActiveItems} item)`,
+        `- Total Pesanan Masuk Hari Ini: **${todayOrders} pesanan**`,
+        "\nUntuk estimasi waktu selesai sesuai bahan dan ukuran cetakmu, silakan hubungi **WhatsApp CS** kami ya Kak.",
+      ];
+      return lines.join("\n");
+    }
+  }
+
+  if (payload && typeof payload.message === "string" && payload.message.trim()) {
+    return `${payload.message.trim()} Silakan hubungi **WhatsApp CS** jika butuh bantuan langsung ya Kak.`;
+  }
+
+  return "Mohon maaf Kak, data pesanan belum ditemukan. Pastikan nomor nota dan 4 digit terakhir nomor HP sudah sesuai, atau klik tombol **WhatsApp CS** agar langsung dibantu tim admin kami.";
 }
 
-function extractFirstFunctionCall(
+function extractFunctionCalls(
   response: GenerateContentResponse
-): { call: FunctionCall; previousContent: Content } | null {
+): { calls: FunctionCall[]; previousContent: Content } | null {
   const candidateContent = response.candidates?.[0]?.content;
-  const partCall = candidateContent?.parts?.find((p) => p.functionCall)?.functionCall;
-  const fallbackCall = response.functionCalls?.[0];
-  const call = partCall || fallbackCall;
+  const partCalls =
+    candidateContent?.parts
+      ?.map((p) => p.functionCall)
+      .filter((c): c is FunctionCall => Boolean(c && c.name)) || [];
+  const fallbackCalls = (response.functionCalls || []).filter(
+    (c): c is FunctionCall => Boolean(c && c.name)
+  );
+  const calls = partCalls.length > 0 ? partCalls : fallbackCalls;
 
-  if (!call || !call.name) return null;
+  if (calls.length === 0) return null;
 
   const previousContent: Content = candidateContent || {
     role: "model",
-    parts: [{ functionCall: call }],
+    parts: calls.map((call) => ({ functionCall: call })),
   };
 
-  return { call, previousContent };
+  return { calls, previousContent };
 }
 
-export async function processChatRequest(rawBody: unknown): Promise<ChatProcessResult> {
+async function executeToolCall(
+  name: string,
+  args: Record<string, unknown>
+): Promise<RpcToolResult> {
+  if (name === "track_single_order") {
+    return executeTrackSingleOrder(args);
+  }
+  if (name === "track_orders_by_phone_date") {
+    return executeTrackOrdersByPhoneDate(args);
+  }
+  if (name === "track_orders_30d_by_phone") {
+    return executeTrackOrders30dByPhone(args);
+  }
+  if (name === "get_workshop_queue_summary") {
+    return executeWorkshopQueueSummary(args);
+  }
+  return {
+    ok: false,
+    data: null,
+    error: "Tool tidak dikenal.",
+  };
+}
+
+export async function processChatRequest(
+  rawBody: unknown
+): Promise<ChatProcessResult> {
   const bodyObj =
     rawBody && typeof rawBody === "object"
       ? (rawBody as { messages?: unknown })
@@ -562,9 +1001,15 @@ export async function processChatRequest(rawBody: unknown): Promise<ChatProcessR
     };
   }
 
+  const systemInstruction = await getDynamicSystemInstruction();
+
   let response: GenerateContentResponse;
   try {
-    response = await generateWithFastFallback(ai, formattedContents);
+    response = await generateWithFastFallback(
+      ai,
+      formattedContents,
+      systemInstruction
+    );
   } catch {
     return {
       status: 503,
@@ -576,59 +1021,77 @@ export async function processChatRequest(rawBody: unknown): Promise<ChatProcessR
     };
   }
 
-  const extracted = extractFirstFunctionCall(response);
-  if (extracted && extracted.call.name) {
-    const args = (extracted.call.args || {}) as Record<string, unknown>;
-    let toolResult: any = null;
+  const extracted = extractFunctionCalls(response);
+  if (extracted && extracted.calls.length > 0) {
+    const executedResults = await Promise.all(
+      extracted.calls.map(async (call) => {
+        const callName = call.name || "";
+        const args = (call.args || {}) as Record<string, unknown>;
+        const result = await executeToolCall(callName, args);
+        return { call, callName, result };
+      })
+    );
 
-    if (extracted.call.name === "track_single_order") {
-      toolResult = await executeTrackSingleOrder(args);
-    } else if (extracted.call.name === "track_orders_by_phone_date") {
-      toolResult = await executeTrackOrdersByPhoneDate(args);
-    } else if (extracted.call.name === "track_orders_30d_by_phone") {
-      toolResult = await executeTrackOrders30dByPhone(args);
-    } else if (extracted.call.name === "get_workshop_queue_summary") {
-      toolResult = await executeWorkshopQueueSummary(args);
-    } else {
-      toolResult = { found: false, message: "Tool tidak dikenal." };
-    }
+    const functionResponseParts = executedResults.map(
+      ({ call, callName, result }) => {
+        const functionResponsePayload: {
+          id?: string;
+          name: string;
+          response: Record<string, unknown>;
+        } = {
+          name: callName,
+          response: {
+            ok: result.ok,
+            data: result.data ?? null,
+            error: result.error ?? null,
+          },
+        };
 
-    const functionResponsePayload: {
-      id?: string;
-      name: string;
-      response: Record<string, unknown>;
-    } = {
-      name: extracted.call.name,
-      response: { result: toolResult },
-    };
+        if (call.id) {
+          functionResponsePayload.id = call.id;
+        }
 
-    if (extracted.call.id) {
-      functionResponsePayload.id = extracted.call.id;
-    }
+        return { functionResponse: functionResponsePayload };
+      }
+    );
 
     const followUpContents: Content[] = [
       ...formattedContents,
       extracted.previousContent,
       {
         role: "user",
-        parts: [{ functionResponse: functionResponsePayload }],
+        parts: functionResponseParts,
       },
     ];
 
+    const primaryExecuted = executedResults[0];
+
     try {
-      const followUpResponse = await generateWithFastFallback(ai, followUpContents);
+      const followUpResponse = await generateWithFastFallback(
+        ai,
+        followUpContents,
+        systemInstruction
+      );
       const replyText = (followUpResponse.text || "").trim();
       return {
         status: 200,
         body: {
-          reply: replyText || buildDeterministicTrackFallbackReply(toolResult),
+          reply:
+            replyText ||
+            buildDeterministicToolFallbackReply(
+              primaryExecuted.callName,
+              primaryExecuted.result
+            ),
         },
       };
     } catch {
       return {
         status: 200,
         body: {
-          reply: buildDeterministicTrackFallbackReply(toolResult),
+          reply: buildDeterministicToolFallbackReply(
+            primaryExecuted.callName,
+            primaryExecuted.result
+          ),
         },
       };
     }
@@ -662,7 +1125,9 @@ export default async function handler(req: any, res: any) {
       try {
         parsedBody = JSON.parse(parsedBody);
       } catch {
-        return res.status(400).json({ error: "Format payload JSON tidak valid." });
+        return res
+          .status(400)
+          .json({ error: "Format payload JSON tidak valid." });
       }
     }
 
