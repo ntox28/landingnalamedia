@@ -46,7 +46,7 @@ export default function FloatingAIChat({
   }, [isOpen, messages]);
 
   const handleSend = async (textToSend?: string) => {
-    const text = textToSend || input.trim();
+    const text = (textToSend ?? input).trim();
     if (!text || isLoading) return;
 
     const userMsg: Message = {
@@ -56,44 +56,64 @@ export default function FloatingAIChat({
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     };
 
-    setMessages((prev) => [...prev, userMsg]);
+    const nextMessages = [...messages, userMsg];
+    setMessages(nextMessages);
     if (!textToSend) setInput("");
     setIsLoading(true);
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 20000);
+
     try {
+      const recentPayload = nextMessages
+        .filter((m) => m.id !== "1")
+        .slice(-6)
+        .map((m) => ({
+          role: m.role,
+          content: m.content,
+        }));
+
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
-          messages: [...messages, userMsg].map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
+          messages: recentPayload,
         }),
       });
 
-      const data = await response.json();
-      if (!response.ok) {
+      let data: { reply?: string; error?: string } = {};
+      try {
+        data = await response.json();
+      } catch {
+        data = {};
+      }
+
+      if (!response.ok && !data.reply) {
         throw new Error(data.error || "Gagal mendapatkan respons dari server AI.");
       }
 
       const aiMsg: Message = {
         id: (Date.now() + 1).toString(),
         role: "assistant",
-        content: data.reply || "Maaf ya Kak, terjadi kendala saat memproses jawaban.",
+        content:
+          data.reply ||
+          "Maaf ya Kak, terjadi kendala saat memproses jawaban. Silakan klik tombol **WhatsApp CS** di bagian atas untuk bantuan cepat.",
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       };
 
       setMessages((prev) => [...prev, aiMsg]);
-    } catch (err: any) {
+    } catch {
       const errorMsg: Message = {
         id: (Date.now() + 1).toString(),
         role: "assistant",
-        content: "Pastikan data yang kamu masukkan sudah sesuai ya Kak. Jika masih terkendala atau butuh bantuan lebih lanjut, silakan klik tombol WhatsApp CS di bagian atas agar langsung terhubung dengan tim admin kami.",
+        content:
+          "Mohon maaf ya Kak, koneksi ke Nala Bot sedang terkendala. Silakan coba kirim ulang atau klik tombol **WhatsApp CS** di bagian atas agar langsung terhubung dengan tim admin kami.",
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       };
       setMessages((prev) => [...prev, errorMsg]);
     } finally {
+      window.clearTimeout(timeoutId);
       setIsLoading(false);
     }
   };
@@ -103,10 +123,16 @@ export default function FloatingAIChat({
     "Halo Admin Nala Media, saya ingin berkonsultasi mengenai pesanan digital printing."
   );
 
-  const quickReplies = [
-    { label: "Cek Status Order", prompt: "Halo Nala Bot, saya ingin mengecek status pesanan saya. Nomor invoice saya adalah ... dan 4 digit nomor HP saya adalah ..." },
-    { label: "Daftar Harga & Layanan", prompt: "Tolong infokan daftar harga dan layanan utama cetak di Nala Media Karanganyar ya Kak." },
-    { label: "Alamat & Jam Buka", prompt: "Di mana alamat studio Nala Media dan jam operasional bukanya ya Kak?" },
+  const quickReplies: Array<{ label: string; prompt?: string; action?: "wa" }> = [
+    { label: "Cek Status Order", prompt: "tolong cek status order saya" },
+    {
+      label: "Cek Harga",
+      prompt: "Tolong infokan daftar harga estimasi dan layanan cetak di Nala Media ya Kak.",
+    },
+    {
+      label: "Alamat",
+      prompt: "Di mana alamat workshop Nala Media dan jam operasional bukanya ya Kak?",
+    },
     { label: "Chat Admin WhatsApp", action: "wa" },
   ];
 
@@ -236,22 +262,35 @@ export default function FloatingAIChat({
 
           {/* Quick Replies Buttons */}
           <div className="px-3 py-2 bg-white border-t border-slate-100 flex gap-2 overflow-x-auto no-scrollbar">
-            {quickReplies.map((qr, idx) => (
-              <button
-                key={idx}
-                onClick={() => {
-                  if (qr.action === "wa") {
-                    window.open(waLink, "_blank");
-                  } else if (qr.prompt) {
-                    handleSend(qr.prompt);
-                  }
-                }}
-                className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 text-xs font-semibold transition-colors border border-slate-200 cursor-pointer"
-              >
-                <span>{qr.label}</span>
-                <ChevronRight className="w-3 h-3" />
-              </button>
-            ))}
+            {quickReplies.map((qr, idx) =>
+              qr.action === "wa" ? (
+                <a
+                  key={idx}
+                  href={waLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 text-xs font-semibold transition-colors border border-slate-200 cursor-pointer"
+                >
+                  <span>{qr.label}</span>
+                  <ChevronRight className="w-3 h-3" />
+                </a>
+              ) : (
+                <button
+                  key={idx}
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => {
+                    if (qr.prompt) {
+                      handleSend(qr.prompt);
+                    }
+                  }}
+                  className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-900 hover:text-white disabled:opacity-50 text-slate-700 text-xs font-semibold transition-colors border border-slate-200 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <span>{qr.label}</span>
+                  <ChevronRight className="w-3 h-3" />
+                </button>
+              )
+            )}
           </div>
 
           {/* Input Box */}

@@ -1,0 +1,500 @@
+import {
+  GoogleGenAI,
+  ThinkingLevel,
+  Type,
+  type Content,
+  type FunctionCall,
+  type FunctionDeclaration,
+  type GenerateContentResponse,
+} from "@google/genai";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
+export interface IncomingChatMessage {
+  role: string;
+  content: string;
+}
+
+export interface ChatProcessResult {
+  status: number;
+  body: {
+    reply?: string;
+    error?: string;
+  };
+}
+
+const PRIMARY_MODEL = "gemini-3.1-flash-lite";
+const FALLBACK_MODEL = "gemini-4-hydrogen";
+const MAX_HISTORY_MESSAGES = 6;
+const MAX_MESSAGE_LENGTH = 2000;
+const DEFAULT_STORE_IDENTIFIERS = [
+  "Nala Media",
+  "Nala Media Digital Printing",
+];
+
+let cachedAiClient: GoogleGenAI | null = null;
+let cachedAiKey = "";
+let cachedSupabaseClient: SupabaseClient | null = null;
+let cachedSupabaseKey = "";
+
+function getAiClient(): GoogleGenAI | null {
+  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+  if (!apiKey) return null;
+
+  if (!cachedAiClient || cachedAiKey !== apiKey) {
+    cachedAiKey = apiKey;
+    cachedAiClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+  }
+
+  return cachedAiClient;
+}
+
+function getSupabaseClient(): SupabaseClient | null {
+  const supabaseUrl = (
+    process.env.VITE_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    ""
+  ).trim();
+  const supabaseAnonKey = (
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    ""
+  ).trim();
+
+  if (!supabaseUrl || !supabaseAnonKey) return null;
+
+  const cacheKey = `${supabaseUrl}::${supabaseAnonKey}`;
+  if (!cachedSupabaseClient || cachedSupabaseKey !== cacheKey) {
+    cachedSupabaseKey = cacheKey;
+    cachedSupabaseClient = createClient(supabaseUrl, supabaseAnonKey);
+  }
+
+  return cachedSupabaseClient;
+}
+
+const orderTrackingDeclaration: FunctionDeclaration = {
+  name: "public_track_order",
+  description:
+    "Cek status pesanan cetak di database Supabase berdasarkan nomor invoice, 4 digit terakhir nomor HP pelanggan, dan opsional nama toko (kosongkan nama toko pada percobaan pertama agar sistem mengecek di toko default Nala Media lebih dulu).",
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      invoiceNumber: {
+        type: Type.STRING,
+        description:
+          "Nomor nota atau invoice pesanan (contoh: INV-27722 atau NALA-2026-001)",
+      },
+      phoneLast4: {
+        type: Type.STRING,
+        description:
+          "Tepat 4 digit angka terakhir nomor HP/kontak pelanggan (contoh: 7890)",
+      },
+      storeName: {
+        type: Type.STRING,
+        description:
+          "Opsional. Nama atau kode toko sesuai nota. Hanya diisi jika pengecekan pertama di Nala Media belum menemukan data dan pelanggan sudah mengetikkan Nama Toko.",
+      },
+    },
+    required: ["invoiceNumber", "phoneLast4"],
+  },
+};
+
+const SYSTEM_INSTRUCTION = `
+Kamu adalah Nala Bot (Nala Smart Assistant), asisten virtual resmi Nala Media, pusat digital printing, percetakan, dan desain grafis profesional di Karanganyar.
+
+Informasi Resmi Nala Media:
+- Alamat Workshop: Jl. Prof. Moh. Yamin, Cerbonan, Tegalgede, Kec. Karanganyar, Kabupaten Karanganyar, Jawa Tengah 57711.
+- Jam Operasional: Senin - Sabtu: 08.00 - 01.00 WIB (Minggu dan Tanggal Merah Tutup).
+- Nomor WhatsApp Resmi (HANYA sebutkan jika pelanggan secara eksplisit menanyakan nomor WA/telepon): +62 813-9872-7722.
+- Layanan & Daftar Harga Estimasi (selaras dengan landing page Nala Media):
+  1. Banner & Spanduk (Flexi Cina/Korea/Jerman, X-Banner, Roll-Up Banner, Tripod Banner, Albatros; finishing mata ayam/kolong; pengerjaan kilat): mulai Rp 25.000 / m²
+  2. Stiker & Label Kemasan (Meteran — Vinyl anti air / Transparan / Cutting): mulai Rp 35.000 / m²
+  3. Stiker & Label Kemasan (A3+ — Chromo / Vinyl / Transparan, kiss-cut atau die-cut): mulai Rp 15.000 / lembar
+  4. Neon Box & Huruf Timbul (Acrylic, stainless, galvanis, LED backlite): Tanya CS
+  5. Acrylic Custom & Signage (plakat, nomor rumah, ganci, podium, sekat meja, laser cut & print UV): Tanya CS
+  6. Stempel Otomatis / Flash (tanpa bantalan tinta, cepat jadi ±30 menit): mulai Rp 50.000
+  7. Stempel Warna: mulai Rp 100.000
+  8. Promosi & Alat Kantor (brosur, kartu nama, kalender, agenda, undangan, map, ID card PVC, lanyard): Tanya CS
+  9. Sablon Kaos & Merchandise (DTF/Plastisol Cotton Combed 30s, mug, tumbler grafir, pin, ganci, payung promosi): mulai Rp 85.000
+  10. Laminasi & Finishing (laminasi panas/dingin doff atau glossy): Tanya CS
+
+Aturan Harga & Layanan:
+- Selalu sebut daftar harga di atas sebagai **harga estimasi** (JANGAN menyebut istilah "end user" atau "reseller" agar tetap terasa ramah dan setara untuk semua pengunjung).
+- Jelaskan singkat bahwa harga estimasi dapat menyesuaikan bahan, ukuran, finishing, dan jumlah pesanan.
+- Jika pelanggan menanyakan pemesanan dalam jumlah banyak/partai besar, kerja sama rutin, untuk dijual lagi, atau produk bertanda "Tanya CS", langsung arahkan dengan ramah untuk mengklik tombol **WhatsApp CS** di bagian atas jendela chat agar dibantu hitung penawaran terbaik oleh tim admin.
+- JANGAN pernah menggunakan kata "Studio" untuk menyebut lokasi Nala Media; selalu gunakan istilah **Workshop**.
+
+Aturan Cek Status Order:
+- Saat pelanggan ingin mengecek status order (misalnya mengirim "tolong cek status order saya"), minta **Nomor Invoice** dan **4 digit terakhir nomor HP/kontak** terlebih dahulu dengan ramah dan singkat (JANGAN langsung meminta Nama Toko di awal, karena sistem akan mengecek di toko Nala Media terlebih dahulu).
+- JANGAN memanggil fungsi public_track_order jika Nomor Invoice ATAU tepat 4 digit terakhir nomor HP belum lengkap.
+- Saat Nomor Invoice dan 4 digit terakhir nomor HP sudah lengkap (dan pelanggan belum menyebut Nama Toko), panggil public_track_order TANPA mengisi parameter storeName agar sistem mencari di Nala Media lebih dulu.
+- Jika hasil public_track_order mengembalikan found: false DAN usedCustomStoreName: false, balas dengan ramah menanyakan Nama Toko sesuai nota, misalnya: "Mohon maaf Kakak, data belum ditemukan. Bolehkah ketikkan Nama Toko sesuai nota yang Kakak miliki?"
+- Jika pelanggan kemudian mengetikkan Nama Toko, panggil ulang public_track_order dengan mengisi invoiceNumber, phoneLast4 (ambil dari percakapan sebelumnya), dan storeName yang baru disebutkan pelanggan.
+- Jika hasil public_track_order tetap found: false setelah memakai Nama Toko dari pelanggan (usedCustomStoreName: true), sampaikan dengan ramah bahwa data masih belum ditemukan dan arahkan pelanggan mengklik tombol **WhatsApp CS** di bagian atas jendela chat.
+- Saat pesanan ditemukan (found: true), tampilkan hanya data aman yang tersedia dari hasil fungsi (nomor invoice, nama tersamarkan, status produksi, keterangan status, status pembayaran, tanggal order, dan ringkasan item). JANGAN mengarang total harga atau sisa tagihan.
+- Untuk saat ini, pengecekan order hanya melayani kombinasi Nomor Invoice + 4 digit terakhir nomor HP (serta Nama Toko jika diminta). Jika pelanggan meminta cek berdasarkan nama + tanggal atau cek total piutang, jelaskan singkat bahwa fitur tersebut belum tersedia di chat dan arahkan ke tombol **WhatsApp CS** di bagian atas.
+
+Aturan Interaksi & Batasan Aman:
+- Gunakan bahasa Indonesia yang ramah, hangat, sopan, singkat, dan jelas dengan sapaan "Kak" / "kamu".
+- Hanya jawab berdasarkan informasi resmi Nala Media di atas dan hasil fungsi public_track_order. Jangan mengarang promo, nomor rekening, atau spesifikasi di luar informasi yang tersedia.
+- Jika pengguna bertanya di luar topik Nala Media / percetakan / desain grafis (misalnya politik, pemrograman, resep masakan, pelajaran sekolah, hiburan, dll.), tolak secara singkat, sopan, dan ramah, lalu tawarkan bantuan seputar layanan cetak Nala Media atau cek status order.
+- Untuk bantuan lanjutan, arahkan pelanggan mengklik tombol **WhatsApp CS** di bagian atas jendela chat. JANGAN mencantumkan nomor WhatsApp dalam balasan kecuali pelanggan secara eksplisit menanyakannya.
+`.trim();
+
+function normalizeMessages(rawMessages: unknown): Content[] {
+  if (!Array.isArray(rawMessages)) return [];
+
+  const sanitized: Array<{ role: "user" | "model"; text: string }> = [];
+
+  for (const item of rawMessages) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Partial<IncomingChatMessage>;
+    const rawText = typeof record.content === "string" ? record.content.trim() : "";
+    if (!rawText) continue;
+
+    const role: "user" | "model" =
+      record.role === "assistant" || record.role === "model" ? "model" : "user";
+    const text =
+      rawText.length > MAX_MESSAGE_LENGTH
+        ? rawText.slice(0, MAX_MESSAGE_LENGTH)
+        : rawText;
+
+    sanitized.push({ role, text });
+  }
+
+  // Sliding window: ambil maksimal 6 pesan terakhir
+  let recent = sanitized.slice(-MAX_HISTORY_MESSAGES);
+
+  // Pastikan percakapan ke Gemini selalu dimulai dari role "user"
+  while (recent.length > 0 && recent[0].role !== "user") {
+    recent = recent.slice(1);
+  }
+
+  // Gabungkan pesan berurutan dengan role sama agar strictly alternating
+  const merged: Content[] = [];
+  for (const msg of recent) {
+    const last = merged[merged.length - 1];
+    if (last && last.role === msg.role && last.parts && last.parts[0]?.text) {
+      last.parts[0].text = `${last.parts[0].text}\n${msg.text}`;
+    } else {
+      merged.push({
+        role: msg.role,
+        parts: [{ text: msg.text }],
+      });
+    }
+  }
+
+  return merged;
+}
+
+async function generateWithFastFallback(
+  ai: GoogleGenAI,
+  contents: Content[]
+): Promise<GenerateContentResponse> {
+  const baseConfig = {
+    systemInstruction: SYSTEM_INSTRUCTION,
+    tools: [{ functionDeclarations: [orderTrackingDeclaration] }],
+  };
+
+  try {
+    return await ai.models.generateContent({
+      model: PRIMARY_MODEL,
+      contents,
+      config: baseConfig,
+    });
+  } catch (primaryErr: unknown) {
+    const primaryMsg =
+      primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+    console.warn(`[NalaBot] Primary model (${PRIMARY_MODEL}) failed: ${primaryMsg}`);
+
+    try {
+      return await ai.models.generateContent({
+        model: FALLBACK_MODEL,
+        contents,
+        config: {
+          ...baseConfig,
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.LOW,
+          },
+        },
+      });
+    } catch (fallbackErr: unknown) {
+      const fallbackMsg =
+        fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+      console.error(
+        `[NalaBot] Fallback model (${FALLBACK_MODEL}) failed: ${fallbackMsg}`
+      );
+      throw fallbackErr;
+    }
+  }
+}
+
+interface TrackOrderToolArgs {
+  invoiceNumber?: string;
+  phoneLast4?: string;
+  storeName?: string;
+}
+
+interface TrackOrderToolResult {
+  found: boolean;
+  code: string;
+  message: string;
+  usedCustomStoreName: boolean;
+  order?: Record<string, unknown> | null;
+  store?: Record<string, unknown> | null;
+}
+
+async function executePublicTrackOrder(
+  args: TrackOrderToolArgs
+): Promise<TrackOrderToolResult> {
+  const cleanInvoice = String(args.invoiceNumber || "").trim();
+  const cleanPhoneLast4 = String(args.phoneLast4 || "").replace(/\D/g, "");
+  const cleanStoreName = String(args.storeName || "").trim();
+  const usedCustomStoreName = cleanStoreName.length >= 2;
+
+  if (cleanInvoice.length < 2 || cleanInvoice.length > 64) {
+    return {
+      found: false,
+      code: "INVALID_INPUT",
+      message: "Nomor invoice tidak valid. Mohon masukkan nomor invoice sesuai nota.",
+      usedCustomStoreName,
+    };
+  }
+
+  if (!/^[0-9]{4}$/.test(cleanPhoneLast4)) {
+    return {
+      found: false,
+      code: "INVALID_INPUT",
+      message: "Mohon masukkan tepat 4 digit terakhir nomor HP/kontak pelanggan.",
+      usedCustomStoreName,
+    };
+  }
+
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return {
+      found: false,
+      code: "NOT_CONFIGURED",
+      message: "Koneksi database pengecekan order belum aktif di server.",
+      usedCustomStoreName,
+    };
+  }
+
+  const storeIdentifiersToTry = usedCustomStoreName
+    ? [cleanStoreName]
+    : DEFAULT_STORE_IDENTIFIERS;
+
+  let lastResult: TrackOrderToolResult = {
+    found: false,
+    code: "ORDER_NOT_FOUND",
+    message: "Data pesanan belum ditemukan.",
+    usedCustomStoreName,
+  };
+
+  for (const storeId of storeIdentifiersToTry) {
+    try {
+      const { data, error } = await supabase.rpc("public_track_order", {
+        p_store_identifier: storeId,
+        p_invoice_number: cleanInvoice,
+        p_phone_last4: cleanPhoneLast4,
+      });
+
+      if (error) {
+        console.warn(`[NalaBot] RPC public_track_order error:`, error.message);
+        continue;
+      }
+
+      if (data && typeof data === "object") {
+        const record = data as Record<string, unknown>;
+        const mapped: TrackOrderToolResult = {
+          found: record.found === true,
+          code: typeof record.code === "string" ? record.code : "ORDER_NOT_FOUND",
+          message:
+            typeof record.message === "string"
+              ? record.message
+              : "Data pesanan belum ditemukan.",
+          usedCustomStoreName,
+          order:
+            record.order && typeof record.order === "object"
+              ? (record.order as Record<string, unknown>)
+              : null,
+          store:
+            record.store && typeof record.store === "object"
+              ? (record.store as Record<string, unknown>)
+              : null,
+        };
+
+        if (mapped.found) {
+          return mapped;
+        }
+        lastResult = mapped;
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`[NalaBot] Supabase RPC exception: ${msg}`);
+    }
+  }
+
+  return lastResult;
+}
+
+function buildDeterministicTrackFallbackReply(result: TrackOrderToolResult): string {
+  if (result.found && result.order) {
+    const inv = String(result.order.invoice_number || "-");
+    const statusLabel = String(result.order.status_label || "Diproses");
+    const statusDesc = String(result.order.status_description || "");
+    const paymentLabel = String(result.order.payment_status_label || "-");
+    const maskedName = String(result.order.customer_name_masked || "Pelanggan");
+    const summary = String(result.order.summary || "");
+
+    const lines = [
+      `Halo Kak! Berikut status pesanan untuk invoice **${inv}**:`,
+      `- Atas nama: ${maskedName}`,
+      `- Status Produksi: **${statusLabel}**${statusDesc ? ` (${statusDesc})` : ""}`,
+      `- Status Pembayaran: **${paymentLabel}**`,
+    ];
+    if (summary) {
+      lines.push(`- Ringkasan: ${summary}`);
+    }
+    lines.push(
+      "\nJika butuh bantuan lebih lanjut, silakan klik tombol **WhatsApp CS** di bagian atas ya Kak."
+    );
+    return lines.join("\n");
+  }
+
+  if (result.code === "INVALID_INPUT") {
+    return `${result.message} Mohon periksa kembali ya Kak.`;
+  }
+
+  if (!result.usedCustomStoreName) {
+    return "Mohon maaf Kakak, data belum ditemukan. Bolehkah ketikkan **Nama Toko** sesuai nota yang Kakak miliki?";
+  }
+
+  return "Mohon maaf Kakak, data pesanan masih belum ditemukan. Silakan pastikan kembali Nama Toko, Nomor Invoice, dan 4 digit terakhir nomor HP, atau klik tombol **WhatsApp CS** di bagian atas agar dibantu langsung oleh tim admin kami.";
+}
+
+function extractFirstFunctionCall(
+  response: GenerateContentResponse
+): { call: FunctionCall; previousContent: Content } | null {
+  const candidateContent = response.candidates?.[0]?.content;
+  const partCall = candidateContent?.parts?.find((p) => p.functionCall)?.functionCall;
+  const fallbackCall = response.functionCalls?.[0];
+  const call = partCall || fallbackCall;
+
+  if (!call || !call.name) return null;
+
+  const previousContent: Content = candidateContent || {
+    role: "model",
+    parts: [{ functionCall: call }],
+  };
+
+  return { call, previousContent };
+}
+
+export async function processChatRequest(rawBody: unknown): Promise<ChatProcessResult> {
+  const ai = getAiClient();
+  if (!ai) {
+    return {
+      status: 500,
+      body: { error: "Layanan AI belum dikonfigurasi di server." },
+    };
+  }
+
+  const bodyObj =
+    rawBody && typeof rawBody === "object"
+      ? (rawBody as { messages?: unknown })
+      : {};
+
+  const formattedContents = normalizeMessages(bodyObj.messages);
+  if (
+    formattedContents.length === 0 ||
+    formattedContents[formattedContents.length - 1].role !== "user"
+  ) {
+    return {
+      status: 400,
+      body: { error: "Pesan chat tidak valid." },
+    };
+  }
+
+  let response: GenerateContentResponse;
+  try {
+    response = await generateWithFastFallback(ai, formattedContents);
+  } catch {
+    return {
+      status: 503,
+      body: {
+        error: "Layanan AI sedang sibuk sementara.",
+        reply:
+          "Mohon maaf ya Kak, layanan Nala Bot sedang mengalami gangguan koneksi sementara. Silakan coba lagi sebentar lagi atau klik tombol **WhatsApp CS** di bagian atas agar langsung terhubung dengan tim admin kami.",
+      },
+    };
+  }
+
+  const extracted = extractFirstFunctionCall(response);
+  if (extracted && extracted.call.name === "public_track_order") {
+    const args = (extracted.call.args || {}) as TrackOrderToolArgs;
+    const trackResult = await executePublicTrackOrder(args);
+
+    const functionResponsePayload: {
+      id?: string;
+      name: string;
+      response: Record<string, unknown>;
+    } = {
+      name: extracted.call.name,
+      response: { result: trackResult },
+    };
+
+    if (extracted.call.id) {
+      functionResponsePayload.id = extracted.call.id;
+    }
+
+    const followUpContents: Content[] = [
+      ...formattedContents,
+      extracted.previousContent,
+      {
+        role: "user",
+        parts: [{ functionResponse: functionResponsePayload }],
+      },
+    ];
+
+    try {
+      const followUpResponse = await generateWithFastFallback(ai, followUpContents);
+      const replyText = (followUpResponse.text || "").trim();
+      return {
+        status: 200,
+        body: {
+          reply: replyText || buildDeterministicTrackFallbackReply(trackResult),
+        },
+      };
+    } catch {
+      return {
+        status: 200,
+        body: {
+          reply: buildDeterministicTrackFallbackReply(trackResult),
+        },
+      };
+    }
+  }
+
+  const replyText = (response.text || "").trim();
+  if (!replyText) {
+    return {
+      status: 200,
+      body: {
+        reply:
+          "Maaf ya Kak, saya belum bisa memproses pesan tersebut. Ada layanan cetak Nala Media atau status pesanan yang bisa saya bantu cek?",
+      },
+    };
+  }
+
+  return {
+    status: 200,
+    body: { reply: replyText },
+  };
+}
