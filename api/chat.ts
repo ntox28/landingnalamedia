@@ -199,17 +199,28 @@ ATURAN CEK PESANAN & ANTRIAN (4 TOOL):
 1. **Cek 1 Nota (\`track_single_order\`)**:
    - Gunakan saat pelanggan ingin mengecek 1 nota/invoice spesifik.
    - Wajib isi \`p_store_identifier\` dengan \`'nala-media-digital-printing'\`, \`p_invoice_number\` (normalisasi angka saja seperti \`"32867"\` menjadi \`"INV-32867"\`), dan \`p_phone_last4\` (tepat 4 digit terakhir nomor HP; jika pelanggan memberi nomor HP lengkap untuk cek 1 nota, ambil 4 digit terakhirnya).
-   - Laporkan dengan rapi: nomor nota, status produksi (\`status_label\` / \`status_description\`), ringkasan item (\`item_summary\` atau \`summary\` jika tersedia), total harga (\`total_amount\`), status pembayaran (\`payment_status_label\`: Lunas / DP / Belum Lunas), jumlah terbayar (\`paid_amount\` jika relevan), dan sisa tagihan (\`remaining_amount\`) bila ditanyakan atau belum lunas.
+   - **Format Rincian Pesanan (Perbaikan 2)**: Saat menampilkan hasil pengecekan (cek awal atau rincian item lanjutan), susun secara rapi dengan format berikut tanpa membocorkan harga/pembayaran kecuali ditanyakan:
+     Detail Nota: [Nomor Invoice]
+     - Nama Pelanggan: [Nama Tersamar]
+     - Status Pesanan: [Status Label] ([Status Description])
+     - Ringkasan Item:
+       - [Deskripsi / Finishing / Dimensi / Qty dari data items RPC secara rapi per baris]
 2. **Cek Multi-Order per Tanggal (\`track_orders_by_phone_date\`)**:
    - Gunakan jika pelanggan meminta semua order di tanggal tertentu atau hari ini dan menyertakan nomor HP lengkap (>= 10 digit).
    - Isi \`p_order_date\` dalam format \`YYYY-MM-DD\` jika tanggal disebut; kosongkan jika menanyakan hari ini (WIB).
-   - Hasil \`data\` berupa array pesanan (\`invoice_number\`, \`item_summary\`, \`status\`, \`total_amount\`, \`paid_amount\`, \`remaining_amount\`, \`payment_status\`, \`created_at\`). Ringkas dengan rapi tanpa menampilkan nomor HP lengkap.
+   - Tampilkan daftar pesanan secara rapi per baris sesuai field item/status tanpa info harga kecuali diminta, tanpa menampilkan nomor HP lengkap.
    - **Larangan Pencarian Nama + Tanggal Tanpa HP Lengkap**: Jika pelanggan hanya menyebut nama + tanggal tanpa nomor HP lengkap, jelaskan dengan sopan bahwa demi privasi dan keamanan data diperlukan nomor HP lengkap (minimal 10 digit) atau nomor nota + 4 digit terakhir HP, atau arahkan ke CS WhatsApp resmi.
 3. **Cek Riwayat 30 Hari (\`track_orders_30d_by_phone\`)**:
-   - Gunakan jika pelanggan menanyakan daftar/riwayat pesanan dalam 30 hari atau sebulan terakhir dengan nomor HP lengkap (>= 10 digit). Hasil \`data\` berupa array pesanan dengan field yang sama (\`invoice_number\`, \`item_summary\`, \`status\`, \`total_amount\`, \`paid_amount\`, \`remaining_amount\`, \`payment_status\`, \`created_at\`).
+   - Gunakan jika pelanggan menanyakan daftar/riwayat pesanan dalam 30 hari atau sebulan terakhir dengan nomor HP lengkap (>= 10 digit). Tampilkan daftar pesanan secara rapi tanpa info harga kecuali diminta.
 4. **Cek Kepadatan Antrian (\`get_workshop_queue_summary\`)**:
    - Gunakan jika pelanggan menanyakan kondisi antrian cetak, ramai tidaknya workshop, atau estimasi kepadatan produksi hari ini.
    - Sampaikan dengan ramah ringkasan antrian berdasarkan data (\`queued_orders\`, \`queued_items\`, \`processing_orders\`, \`processing_items\`, \`total_active_orders\`, \`total_active_items\`, \`today_orders\`).
+
+TUTUP JAWABAN:
+- Selalu tutup jawaban dengan kalimat yang ramah, singkat, dan hemat token (misalnya informasi lokasi workshop/pengambilan atau ajakan bertanya lagi).
+
+ATURAN BALASAN BANTAHAN / CANDAAN RINGAN & HEMAT TOKEN:
+- Jika pelanggan memberikan komentar/keluhan ringan atau candaan (misal "pelit banget", "lama ya", dsb.), balas dengan **sangat singkat (maksimal 2 kalimat ramah)** lalu arahkan kembali ke 4 digit HP atau CS WhatsApp resmi agar hemat token.
 
 ATURAN PERTANYAAN ACAK NOTA, PEMBAYARAN, & PENGAMBILAN (RENCANA 7):
 - Jika nota/pesanan tidak ditemukan: jelaskan dengan ramah kemungkinan penyebabnya (salah ketik nomor nota, perbedaan 4 digit terakhir nomor HP yang tercatat, atau nota baru saja diinput), lalu sarankan cek ulang atau hubungi CS WhatsApp resmi.
@@ -775,42 +786,44 @@ function buildDeterministicToolFallbackReply(
     const inv = String(order.invoice_number || "-");
     const statusLabel = String(order.status_label || "Diproses");
     const statusDesc = String(order.status_description || "");
-    const paymentLabel = String(
-      order.payment_status_label || order.payment_status || "-"
-    );
     const maskedName = String(order.customer_name_masked || "Pelanggan");
-    const itemSummary = String(order.item_summary || order.summary || "");
-    const totalFormatted = formatRupiah(order.total_amount);
-    const paidFormatted = formatRupiah(order.paid_amount);
-    const remainingNum = Number(order.remaining_amount);
-    const remainingFormatted =
-      order.remaining_amount !== null &&
-      order.remaining_amount !== undefined &&
-      Number.isFinite(remainingNum) &&
-      remainingNum > 0
-        ? formatRupiah(remainingNum)
-        : null;
+    const items = Array.isArray(order.items) ? order.items : [];
 
     const lines = [
-      `Halo Kak! Berikut status pesanan untuk invoice **${inv}**:`,
-      `- Atas nama: ${maskedName}`,
-      `- Status Produksi: **${statusLabel}**${statusDesc ? ` (${statusDesc})` : ""}`,
-      `- Status Pembayaran: **${paymentLabel}**`,
+      `Detail Nota: ${inv}`,
+      `- Nama Pelanggan: ${maskedName}`,
+      `- Status Pesanan: ${statusLabel} (${statusDesc})`,
+      `- Ringkasan Item:`,
     ];
-    if (totalFormatted) {
-      lines.push(`- Total Tagihan: ${totalFormatted}`);
+
+    if (items.length > 0) {
+      for (const it of items) {
+        const parts: string[] = [];
+        if (it.description) parts.push(String(it.description));
+        if (it.product_name && !parts.includes(String(it.product_name))) {
+          parts.push(String(it.product_name));
+        }
+        if (
+          it.length !== null &&
+          it.length !== undefined &&
+          it.width !== null &&
+          it.width !== undefined
+        ) {
+          parts.push(`${it.length}X${it.width}`);
+        }
+        const qty = it.qty !== null && it.qty !== undefined ? Number(it.qty) : 1;
+        const unitType = String(it.unit_type || "Pcs");
+        parts.push(`${qty} ${unitType}`);
+
+        lines.push(`  - ${parts.join(" - ")}`);
+      }
+    } else {
+      const fallbackSummary = String(order.item_summary || order.summary || "Pesanan Cetak");
+      lines.push(`  - ${fallbackSummary}`);
     }
-    if (paidFormatted && remainingFormatted) {
-      lines.push(`- Sudah Dibayar: ${paidFormatted}`);
-    }
-    if (remainingFormatted) {
-      lines.push(`- Sisa Tagihan: **${remainingFormatted}**`);
-    }
-    if (itemSummary) {
-      lines.push(`- Ringkasan Item: ${itemSummary}`);
-    }
+
     lines.push(
-      "\nJika butuh info pelunasan atau bantuan lebih lanjut, silakan klik tombol **WhatsApp CS** di bagian atas ya Kak."
+      "\nSilakan kunjungi workshop kami di Jl. Prof. M. Yamin, Crebonan, Karanganyar (Buka Senin - Sabtu, 08.00 - 01.00 WIB) untuk pengambilan pesanan. Ada yang ingin ditanyakan lagi Kak?"
     );
     return lines.join("\n");
   }
@@ -835,35 +848,10 @@ function buildDeterministicToolFallbackReply(
       for (const ord of orders.slice(0, 10)) {
         const inv = String(ord.invoice_number || "-");
         const statusLabel = String(ord.status || ord.status_label || "Diproses");
-        const paymentLabel = String(
-          ord.payment_status || ord.payment_status_label || "-"
-        );
         const itemSummary = String(ord.item_summary || ord.summary || "");
-        const totalFormatted = formatRupiah(ord.total_amount);
-        const paidFormatted = formatRupiah(ord.paid_amount);
-        const remainingNum = Number(ord.remaining_amount);
-        const remainingFormatted =
-          ord.remaining_amount !== null &&
-          ord.remaining_amount !== undefined &&
-          Number.isFinite(remainingNum) &&
-          remainingNum > 0
-            ? formatRupiah(remainingNum)
-            : null;
         const createdDate = formatShortWibDate(ord.created_at);
 
-        const details: string[] = [
-          `Status: **${statusLabel}**`,
-          `Pembayaran: **${paymentLabel}**`,
-        ];
-        if (totalFormatted) {
-          details.push(`Total: ${totalFormatted}`);
-        }
-        if (paidFormatted && remainingFormatted) {
-          details.push(`Terbayar: ${paidFormatted}`);
-        }
-        if (remainingFormatted) {
-          details.push(`Sisa: ${remainingFormatted}`);
-        }
+        const details: string[] = [`Status: **${statusLabel}**`];
 
         lines.push(
           `- **${inv}**${createdDate ? ` (${createdDate})` : ""}: ${details.join(" | ")}${itemSummary ? ` — ${itemSummary}` : ""}`
@@ -871,7 +859,7 @@ function buildDeterministicToolFallbackReply(
       }
 
       lines.push(
-        "\nUntuk detail lebih lanjut atau info pelunasan, silakan hubungi **WhatsApp CS** kami ya Kak."
+        "\nUntuk detail harga atau bantuan pembayaran, silakan hubungi **WhatsApp CS** kami ya Kak."
       );
       return lines.join("\n");
     }
