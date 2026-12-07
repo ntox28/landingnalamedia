@@ -1,6 +1,5 @@
 import {
   GoogleGenAI,
-  ThinkingLevel,
   Type,
   type Content,
   type FunctionCall,
@@ -22,18 +21,13 @@ export interface ChatProcessResult {
   };
 }
 
-const MODEL_FALLBACK_CHAIN: Array<{
-  model: string;
-  thinkingLevel?: ThinkingLevel;
-}> = [
-  { model: "gemini-3.1-flash-lite" },
-  { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW },
-  { model: "gemini-2.5-flash" },
-  { model: "gemini-2.5-flash-lite" },
+const MODEL_FALLBACK_CHAIN: string[] = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
 ];
 const MAX_HISTORY_MESSAGES = 6;
 const MAX_MESSAGE_LENGTH = 2000;
-const TRANSIENT_RETRY_DELAY_MS = 600;
+const TRANSIENT_RETRY_DELAY_MS = 800;
 const TRANSIENT_RETRY_MAX_ELAPSED_MS = 4500;
 const DEFAULT_STORE_IDENTIFIERS = [
   "Nala Media",
@@ -304,21 +298,12 @@ async function generateWithFastFallback(
   let lastError: unknown = null;
   let sawTransientError = false;
 
-  for (const candidate of MODEL_FALLBACK_CHAIN) {
+  for (const model of MODEL_FALLBACK_CHAIN) {
     try {
-      const config = candidate.thinkingLevel
-        ? {
-            ...baseConfig,
-            thinkingConfig: {
-              thinkingLevel: candidate.thinkingLevel,
-            },
-          }
-        : baseConfig;
-
       return await ai.models.generateContent({
-        model: candidate.model,
+        model,
         contents,
-        config,
+        config: baseConfig,
       });
     } catch (err: unknown) {
       lastError = err;
@@ -326,17 +311,17 @@ async function generateWithFastFallback(
         sawTransientError = true;
       }
       const errMsg = err instanceof Error ? err.message : String(err);
-      console.warn(`[NalaBot] Model (${candidate.model}) failed: ${errMsg}`);
+      console.warn(`[NalaBot] Model (${model}) failed: ${errMsg}`);
     }
   }
 
-  // 1x retry cepat khusus saat semua pool terkena lonjakan 503/429 & waktu masih aman untuk Vercel
+  // 1x retry cepat khusus saat terjadi lonjakan 503/429 & waktu masih aman untuk Vercel
   if (
     sawTransientError &&
     Date.now() - startedAt < TRANSIENT_RETRY_MAX_ELAPSED_MS
   ) {
     await new Promise((resolve) => setTimeout(resolve, TRANSIENT_RETRY_DELAY_MS));
-    const retryModel = "gemini-2.5-flash-lite";
+    const retryModel = "gemini-3.5-flash-lite";
     try {
       return await ai.models.generateContent({
         model: retryModel,
