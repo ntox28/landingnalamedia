@@ -9,6 +9,7 @@ import PortfolioTab from "./PortfolioTab";
 import TestimonialsTab from "./TestimonialsTab";
 import ArticlesTab from "./ArticlesTab";
 import BackupRestoreModal from "./BackupRestoreModal";
+import BotLimitsTab from "./BotLimitsTab";
 
 interface DashboardPageProps {
   onNavigate: (route: AppRoute, hash?: string, slug?: string | null) => void;
@@ -20,7 +21,8 @@ type CmsTabKey =
   | "products"
   | "portfolio"
   | "testimonials"
-  | "articles";
+  | "articles"
+  | "bot";
 type AuthGateState =
   | "checking"
   | "unauthenticated"
@@ -213,6 +215,12 @@ export default function DashboardPage({
       shortDesc: "Panduan & blog percetakan",
       icon: "Newspaper",
       count: counts.articles,
+    },
+    {
+      key: "bot",
+      label: "Pengaturan Bot AI",
+      shortDesc: "Limit request & kuota token",
+      icon: "Bot",
     },
   ];
 
@@ -695,6 +703,8 @@ export default function DashboardPage({
                 onNavigate={onNavigate}
               />
             )}
+
+            {activeTab === "bot" && <BotLimitsTab />}
           </div>
         </div>
       </div>

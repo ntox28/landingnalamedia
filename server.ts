@@ -1,7 +1,10 @@
 import express from "express";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
-import { processChatRequest } from "./api/chat";
+import {
+  extractClientIdentifierFromRequest,
+  processChatRequest,
+} from "./api/chat";
 
 dotenv.config();
 
@@ -12,7 +15,8 @@ const PORT = process.env.PORT || 3000;
 
 app.post("/api/chat", async (req, res) => {
   try {
-    const result = await processChatRequest(req.body);
+    const clientKey = extractClientIdentifierFromRequest(req);
+    const result = await processChatRequest(req.body, clientKey);
     return res.status(result.status).json(result.body);
   } catch (error: unknown) {
     console.error("[NalaBot] Local API Chat Error:", error);

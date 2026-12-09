@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import {
   GoogleGenAI,
   Type,
@@ -21,9 +22,21 @@ export interface ChatProcessResult {
   };
 }
 
+interface BotLimitConfig {
+  maxMin: number;
+  maxHour: number;
+  maxDay: number;
+  maxInputLength: number;
+  maxOutputTokens: number;
+}
+
+interface RateLimitCheckResult {
+  allowed: boolean;
+  reason: string | null;
+}
+
 const MODEL_FALLBACK_CHAIN: string[] = ["gemini-3.5-flash-lite"];
 const MAX_HISTORY_MESSAGES = 6;
-const MAX_MESSAGE_LENGTH = 2000;
 const TRANSIENT_RETRY_DELAY_MS = 800;
 const TRANSIENT_RETRY_MAX_ELAPSED_MS = 4500;
 const DEFAULT_STORE_IDENTIFIER =
@@ -32,6 +45,14 @@ const DEFAULT_STORE_IDENTIFIER =
     process.env.VITE_STORE_IDENTIFIER ||
     "nala-media-digital-printing"
   ).trim() || "nala-media-digital-printing";
+
+const DEFAULT_BOT_LIMITS: BotLimitConfig = {
+  maxMin: 5,
+  maxHour: 30,
+  maxDay: 150,
+  maxInputLength: 600,
+  maxOutputTokens: 220,
+};
 
 function getDefaultStoreIdentifier(): string {
   const fromEnv = (
@@ -46,6 +67,44 @@ let cachedAiClient: GoogleGenAI | null = null;
 let cachedAiKey = "";
 let cachedSupabaseClient: SupabaseClient | null = null;
 let cachedSupabaseKey = "";
+
+// In-memory sliding-window rate limit fallback (protects even if DB logging fails)
+const memoryRateLimitStore = new Map<string, number[]>();
+const MEMORY_WINDOW_24H_MS = 24 * 60 * 60 * 1000;
+const MEMORY_WINDOW_1H_MS = 60 * 60 * 1000;
+const MEMORY_WINDOW_1M_MS = 60 * 1000;
+
+export function extractClientIdentifierFromRequest(req: any): string {
+  try {
+    const headers = (req && req.headers) || {};
+    const forwardedFor = headers["x-forwarded-for"];
+    let rawIp = "";
+
+    if (typeof forwardedFor === "string" && forwardedFor.trim()) {
+      rawIp = forwardedFor.split(",")[0].trim();
+    } else if (Array.isArray(forwardedFor) && forwardedFor.length > 0) {
+      rawIp = String(forwardedFor[0]).split(",")[0].trim();
+    } else if (typeof headers["x-real-ip"] === "string" && headers["x-real-ip"].trim()) {
+      rawIp = headers["x-real-ip"].trim();
+    } else if (typeof req?.ip === "string" && req.ip.trim()) {
+      rawIp = req.ip.trim();
+    } else if (typeof req?.socket?.remoteAddress === "string" && req.socket.remoteAddress.trim()) {
+      rawIp = req.socket.remoteAddress.trim();
+    }
+
+    const userAgent =
+      typeof headers["user-agent"] === "string" ? headers["user-agent"].slice(0, 120) : "";
+    const rawKey = rawIp || userAgent || "public-browser-visitor";
+    const hash = crypto
+      .createHash("sha256")
+      .update(`nalabot::${rawKey}`)
+      .digest("hex")
+      .slice(0, 20);
+    return `visitor:${hash}`;
+  } catch {
+    return "visitor:default";
+  }
+}
 
 function getAiClient(): GoogleGenAI | null {
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
@@ -87,6 +146,192 @@ function getSupabaseClient(): SupabaseClient | null {
   }
 
   return cachedSupabaseClient;
+}
+
+async function fetchBotLimitConfig(
+  supabase: SupabaseClient | null
+): Promise<BotLimitConfig> {
+  if (!supabase) return { ...DEFAULT_BOT_LIMITS };
+
+  try {
+    const { data, error } = await supabase
+      .from("bot_rate_limit_configs")
+      .select(
+        "max_requests_per_minute, max_requests_per_hour, max_requests_per_day, max_input_length, max_output_tokens"
+      )
+      .eq("id", 1)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[NalaBot] Failed to fetch bot_rate_limit_configs:", error.message);
+      return { ...DEFAULT_BOT_LIMITS };
+    }
+
+    if (!data) return { ...DEFAULT_BOT_LIMITS };
+
+    return {
+      maxMin: Math.max(1, Number(data.max_requests_per_minute ?? DEFAULT_BOT_LIMITS.maxMin)),
+      maxHour: Math.max(1, Number(data.max_requests_per_hour ?? DEFAULT_BOT_LIMITS.maxHour)),
+      maxDay: Math.max(1, Number(data.max_requests_per_day ?? DEFAULT_BOT_LIMITS.maxDay)),
+      maxInputLength: Math.max(50, Number(data.max_input_length ?? DEFAULT_BOT_LIMITS.maxInputLength)),
+      maxOutputTokens: Math.max(50, Number(data.max_output_tokens ?? DEFAULT_BOT_LIMITS.maxOutputTokens)),
+    };
+  } catch (err: unknown) {
+    console.error(
+      "[NalaBot] Exception fetching bot_rate_limit_configs:",
+      err instanceof Error ? err.message : String(err)
+    );
+    return { ...DEFAULT_BOT_LIMITS };
+  }
+}
+
+function checkAndRecordMemoryRateLimit(
+  clientId: string,
+  limits: BotLimitConfig
+): RateLimitCheckResult {
+  const now = Date.now();
+  const prev = memoryRateLimitStore.get(clientId) || [];
+  const recent24h = prev.filter((ts) => now - ts < MEMORY_WINDOW_24H_MS);
+
+  const countMin = recent24h.filter((ts) => now - ts < MEMORY_WINDOW_1M_MS).length;
+  if (countMin >= limits.maxMin) {
+    memoryRateLimitStore.set(clientId, recent24h);
+    return {
+      allowed: false,
+      reason: `Mohon maaf ya Kak, batas pengiriman pesan (${limits.maxMin} pesan/menit) sementara tercapai. Silakan tunggu sekitar 1 menit lagi atau hubungi **WhatsApp CS** di bagian atas ya Kak.`,
+    };
+  }
+
+  const countHour = recent24h.filter((ts) => now - ts < MEMORY_WINDOW_1H_MS).length;
+  if (countHour >= limits.maxHour) {
+    memoryRateLimitStore.set(clientId, recent24h);
+    return {
+      allowed: false,
+      reason: `Mohon maaf ya Kak, batas pesan per jam (${limits.maxHour} pesan/jam) sudah tercapai. Silakan coba lagi beberapa saat lagi atau hubungi **WhatsApp CS** kami ya Kak.`,
+    };
+  }
+
+  if (recent24h.length >= limits.maxDay) {
+    memoryRateLimitStore.set(clientId, recent24h);
+    return {
+      allowed: false,
+      reason: `Mohon maaf ya Kak, kuota chat harian Nala Bot (${limits.maxDay} pesan/hari) untuk perangkat Anda telah tercapai. Silakan langsung hubungi **WhatsApp CS** resmi kami ya Kak.`,
+    };
+  }
+
+  recent24h.push(now);
+  memoryRateLimitStore.set(clientId, recent24h);
+
+  // Prevent unbounded memory growth across many unique visitors
+  if (memoryRateLimitStore.size > 2000) {
+    for (const [key, timestamps] of memoryRateLimitStore.entries()) {
+      const active = timestamps.filter((ts) => now - ts < MEMORY_WINDOW_24H_MS);
+      if (active.length === 0) {
+        memoryRateLimitStore.delete(key);
+      } else {
+        memoryRateLimitStore.set(key, active);
+      }
+    }
+  }
+
+  return { allowed: true, reason: null };
+}
+
+async function checkAndRecordRateLimit(
+  supabase: SupabaseClient | null,
+  clientId: string,
+  limits: BotLimitConfig
+): Promise<RateLimitCheckResult> {
+  if (supabase) {
+    try {
+      const nowMs = Date.now();
+      const oneMinAgo = new Date(nowMs - MEMORY_WINDOW_1M_MS).toISOString();
+      const oneHourAgo = new Date(nowMs - MEMORY_WINDOW_1H_MS).toISOString();
+      const oneDayAgo = new Date(nowMs - MEMORY_WINDOW_24H_MS).toISOString();
+
+      const [minRes, hourRes, dayRes] = await Promise.all([
+        supabase
+          .from("bot_request_logs")
+          .select("id", { count: "exact", head: true })
+          .eq("client_identifier", clientId)
+          .gte("created_at", oneMinAgo),
+        supabase
+          .from("bot_request_logs")
+          .select("id", { count: "exact", head: true })
+          .eq("client_identifier", clientId)
+          .gte("created_at", oneHourAgo),
+        supabase
+          .from("bot_request_logs")
+          .select("id", { count: "exact", head: true })
+          .eq("client_identifier", clientId)
+          .gte("created_at", oneDayAgo),
+      ]);
+
+      if (!minRes.error && !hourRes.error && !dayRes.error) {
+        const countMin = minRes.count ?? 0;
+        const countHour = hourRes.count ?? 0;
+        const countDay = dayRes.count ?? 0;
+
+        if (countMin >= limits.maxMin) {
+          return {
+            allowed: false,
+            reason: `Mohon maaf ya Kak, batas pengiriman pesan (${limits.maxMin} pesan/menit) sementara tercapai. Silakan tunggu sekitar 1 menit lagi atau hubungi **WhatsApp CS** di bagian atas ya Kak.`,
+          };
+        }
+
+        if (countHour >= limits.maxHour) {
+          return {
+            allowed: false,
+            reason: `Mohon maaf ya Kak, batas pesan per jam (${limits.maxHour} pesan/jam) sudah tercapai. Silakan coba lagi beberapa saat lagi atau hubungi **WhatsApp CS** kami ya Kak.`,
+          };
+        }
+
+        if (countDay >= limits.maxDay) {
+          return {
+            allowed: false,
+            reason: `Mohon maaf ya Kak, kuota chat harian Nala Bot (${limits.maxDay} pesan/hari) untuk perangkat Anda telah tercapai. Silakan langsung hubungi **WhatsApp CS** resmi kami ya Kak.`,
+          };
+        }
+
+        const { error: insertErr } = await supabase
+          .from("bot_request_logs")
+          .insert({ client_identifier: clientId });
+
+        if (insertErr) {
+          console.error(
+            "[NalaBot] Failed to insert bot_request_logs:",
+            insertErr.message
+          );
+          return checkAndRecordMemoryRateLimit(clientId, limits);
+        }
+
+        // Best-effort opportunistic cleanup of logs older than 24 hours
+        if (Math.random() < 0.05) {
+          void supabase
+            .from("bot_request_logs")
+            .delete()
+            .lt("created_at", oneDayAgo);
+        }
+
+        // Keep memory store synchronized too
+        checkAndRecordMemoryRateLimit(clientId, limits);
+        return { allowed: true, reason: null };
+      }
+
+      const firstErr = minRes.error || hourRes.error || dayRes.error;
+      console.error(
+        "[NalaBot] Supabase rate-limit query failed (falling back to memory):",
+        firstErr?.message
+      );
+    } catch (err: unknown) {
+      console.error(
+        "[NalaBot] Rate-limit exception (falling back to memory):",
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+  }
+
+  return checkAndRecordMemoryRateLimit(clientId, limits);
 }
 
 interface RpcToolResult {
@@ -199,38 +444,36 @@ ATURAN CEK PESANAN & ANTRIAN (4 TOOL):
 1. **Cek 1 Nota (\`track_single_order\`)**:
    - Gunakan saat pelanggan ingin mengecek 1 nota/invoice spesifik.
    - Wajib isi \`p_store_identifier\` dengan \`'nala-media-digital-printing'\`, \`p_invoice_number\` (normalisasi angka saja seperti \`"32867"\` menjadi \`"INV-32867"\`), dan \`p_phone_last4\` (tepat 4 digit terakhir nomor HP; jika pelanggan memberi nomor HP lengkap untuk cek 1 nota, ambil 4 digit terakhirnya).
-   - **Format Rincian Pesanan (Perbaikan 2)**: Saat menampilkan hasil pengecekan (cek awal atau rincian item lanjutan), susun secara rapi dengan format berikut tanpa membocorkan harga/pembayaran kecuali ditanyakan:
+   - **Tahan Info Harga & Pembayaran (Perbaikan 1) & Format Rincian (Perbaikan 2)**: Pada pengecekan awal, fokus pada nomor nota, nama tersamar, status produksi, dan rincian item per baris dari data \`items\` / \`item_summary\` RPC secara akurat tanpa mengarang atau menggandakan jumlah item. **JANGAN** tampilkan total harga, nominal DP/terbayar, status pembayaran (\`Lunas\`/\`DP\`/\`Belum Lunas\`), atau sisa tagihan kecuali pelanggan memang menanyakannya (di pesan yang sama atau follow-up berikutnya).
+   - Gunakan format rapi bila data item tersedia:
      Detail Nota: [Nomor Invoice]
      - Nama Pelanggan: [Nama Tersamar]
      - Status Pesanan: [Status Label] ([Status Description])
      - Ringkasan Item:
-       - [Deskripsi / Finishing / Dimensi / Qty dari data items RPC secara rapi per baris]
+       - [Deskripsi - Nama Produk - Dimensi (jika ada) - Qty]
 2. **Cek Multi-Order per Tanggal (\`track_orders_by_phone_date\`)**:
-   - Gunakan jika pelanggan meminta semua order di tanggal tertentu atau hari ini dan menyertakan nomor HP lengkap (>= 10 digit).
-   - Isi \`p_order_date\` dalam format \`YYYY-MM-DD\` jika tanggal disebut; kosongkan jika menanyakan hari ini (WIB).
-   - Tampilkan daftar pesanan secara rapi per baris sesuai field item/status tanpa info harga kecuali diminta, tanpa menampilkan nomor HP lengkap.
-   - **Larangan Pencarian Nama + Tanggal Tanpa HP Lengkap**: Jika pelanggan hanya menyebut nama + tanggal tanpa nomor HP lengkap, jelaskan dengan sopan bahwa demi privasi dan keamanan data diperlukan nomor HP lengkap (minimal 10 digit) atau nomor nota + 4 digit terakhir HP, atau arahkan ke CS WhatsApp resmi.
+   - Gunakan jika pelanggan meminta semua order di tanggal tertentu atau hari ini dengan nomor HP lengkap (>= 10 digit).
+   - Isi \`p_order_date\` format \`YYYY-MM-DD\` jika disebut; kosongkan jika menanyakan hari ini (WIB).
+   - Tampilkan ringkasan daftar pesanan secara rapi tanpa info harga/pembayaran kecuali diminta, dan tanpa nomor HP lengkap.
+   - **Larangan Pencarian Nama + Tanggal Tanpa HP Lengkap**: Jika hanya menyebut nama + tanggal tanpa nomor HP lengkap, jelaskan dengan sopan bahwa demi privasi diperlukan nomor HP lengkap (>= 10 digit) atau nomor nota + 4 digit terakhir HP, atau arahkan ke CS WhatsApp resmi.
 3. **Cek Riwayat 30 Hari (\`track_orders_30d_by_phone\`)**:
-   - Gunakan jika pelanggan menanyakan daftar/riwayat pesanan dalam 30 hari atau sebulan terakhir dengan nomor HP lengkap (>= 10 digit). Tampilkan daftar pesanan secara rapi tanpa info harga kecuali diminta.
+   - Gunakan jika pelanggan menanyakan riwayat pesanan 30 hari / sebulan terakhir dengan nomor HP lengkap (>= 10 digit). Tampilkan secara rapi tanpa info harga/pembayaran kecuali diminta.
 4. **Cek Kepadatan Antrian (\`get_workshop_queue_summary\`)**:
-   - Gunakan jika pelanggan menanyakan kondisi antrian cetak, ramai tidaknya workshop, atau estimasi kepadatan produksi hari ini.
+   - Gunakan jika pelanggan menanyakan kondisi antrian cetak / ramai tidaknya workshop hari ini.
    - Sampaikan dengan ramah ringkasan antrian berdasarkan data (\`queued_orders\`, \`queued_items\`, \`processing_orders\`, \`processing_items\`, \`total_active_orders\`, \`total_active_items\`, \`today_orders\`).
 
-TUTUP JAWABAN:
-- Selalu tutup jawaban dengan kalimat yang ramah, singkat, dan hemat token (misalnya informasi lokasi workshop/pengambilan atau ajakan bertanya lagi).
-
-ATURAN BALASAN BANTAHAN / CANDAAN RINGAN & HEMAT TOKEN:
-- Jika pelanggan memberikan komentar/keluhan ringan atau candaan (misal "pelit banget", "lama ya", dsb.), balas dengan **sangat singkat (maksimal 2 kalimat ramah)** lalu arahkan kembali ke 4 digit HP atau CS WhatsApp resmi agar hemat token.
+TUTUP JAWABAN & HEMAT TOKEN:
+- Tutup jawaban dengan kalimat ramah dan singkat (misal lokasi/pengambilan atau ajakan bertanya lagi).
+- Jika pelanggan membalas candaan/keluhan ringan (seperti "pelit banget", "lama ya"), balas sangat singkat (maksimal 2 kalimat ramah) lalu arahkan kembali ke 4 digit HP atau CS WhatsApp resmi.
 
 ATURAN PERTANYAAN ACAK NOTA, PEMBAYARAN, & PENGAMBILAN (RENCANA 7):
-- Jika nota/pesanan tidak ditemukan: jelaskan dengan ramah kemungkinan penyebabnya (salah ketik nomor nota, perbedaan 4 digit terakhir nomor HP yang tercatat, atau nota baru saja diinput), lalu sarankan cek ulang atau hubungi CS WhatsApp resmi.
-- Untuk pertanyaan nomor rekening, konfirmasi transfer, pelunasan detail, atau kendala khusus pembayaran: arahkan langsung ke CS WhatsApp resmi Nala Media.
-- Untuk pertanyaan lokasi workshop, jam operasional, dan pengambilan pesanan: jawab singkat dan akurat berdasarkan informasi resmi Nala Media di bawah.
-- Jika tool mengembalikan \`ok: false\` atau gagal mengambil data: minta maaf dengan sopan bahwa pengecekan otomatis sedang terkendala sementara, tanpa menyebutkan detail error teknis, dan arahkan ke CS WhatsApp resmi.
+- Jika nota belum ketemu: jelaskan kemungkinan salah ketik nomor nota, beda 4 digit HP yang tercatat, atau nota baru diinput, lalu sarankan cek ulang atau hubungi CS WhatsApp resmi.
+- Info nomor rekening, konfirmasi transfer, atau pelunasan detail diarahkan langsung ke CS WhatsApp resmi.
+- Jika tool mengembalikan \`ok: false\`: minta maaf sopan tanpa detail teknis, arahkan ke CS WhatsApp resmi.
 
-ATURAN FILE DESAIN VS. KONSEP DESAIN & HEMAT TOKEN (RENCANA 8):
-- **File Desain / Preview / Revisi**: Jika pelanggan meminta file desain mentah/siap cetak, preview/proof desain, atau revisi desain, JANGAN berjanji mengirim file lewat chat — langsung arahkan ke CS WhatsApp resmi Nala Media.
-- **Ide / Konsep Desain**: Jika pelanggan meminta ide atau konsep desain, berikan arahan sangat singkat (1-2 kalimat) lalu arahkan untuk menggunakan fitur **Prompt Generator** bawaan di website Nala Media agar lebih cepat, terarah, dan hemat token.
+ATURAN FILE DESAIN VS. KONSEP DESAIN (RENCANA 8):
+- **File Desain / Preview / Revisi**: langsung arahkan ke CS WhatsApp resmi (jangan janji mengirim file di chat).
+- **Ide / Konsep Desain**: pandu sangat singkat (1-2 kalimat) lalu arahkan ke fitur **Prompt Generator** bawaan di website agar hemat token.
 `.trim();
 
 async function getDynamicSystemInstruction(): Promise<string> {
@@ -304,7 +547,22 @@ async function getDynamicSystemInstruction(): Promise<string> {
   }
 }
 
-function normalizeMessages(rawMessages: unknown): Content[] {
+function extractLatestUserText(rawMessages: unknown): string {
+  if (!Array.isArray(rawMessages)) return "";
+  for (let i = rawMessages.length - 1; i >= 0; i -= 1) {
+    const item = rawMessages[i];
+    if (!item || typeof item !== "object") continue;
+    const record = item as Partial<IncomingChatMessage>;
+    if (record.role === "assistant" || record.role === "model") continue;
+    return typeof record.content === "string" ? record.content.trim() : "";
+  }
+  return "";
+}
+
+function normalizeMessages(
+  rawMessages: unknown,
+  maxInputLength: number
+): Content[] {
   if (!Array.isArray(rawMessages)) return [];
 
   const sanitized: Array<{ role: "user" | "model"; text: string }> = [];
@@ -312,22 +570,21 @@ function normalizeMessages(rawMessages: unknown): Content[] {
   for (const item of rawMessages) {
     if (!item || typeof item !== "object") continue;
     const record = item as Partial<IncomingChatMessage>;
-    const rawText =
+    let rawText =
       typeof record.content === "string" ? record.content.trim() : "";
     if (!rawText) continue;
 
+    if (rawText.length > maxInputLength) {
+      rawText = rawText.slice(0, maxInputLength);
+    }
+
     const role: "user" | "model" =
       record.role === "assistant" || record.role === "model" ? "model" : "user";
-    const text =
-      rawText.length > MAX_MESSAGE_LENGTH
-        ? rawText.slice(0, MAX_MESSAGE_LENGTH)
-        : rawText;
 
-    sanitized.push({ role, text });
+    sanitized.push({ role, text: rawText });
   }
 
   let recent = sanitized.slice(-MAX_HISTORY_MESSAGES);
-
   while (recent.length > 0 && recent[0].role !== "user") {
     recent = recent.slice(1);
   }
@@ -396,10 +653,12 @@ function isTransientOverloadError(err: unknown): boolean {
 async function generateWithFastFallback(
   ai: GoogleGenAI,
   contents: Content[],
-  systemInstruction: string
+  systemInstruction: string,
+  maxOutputTokens: number
 ): Promise<GenerateContentResponse> {
   const baseConfig = {
     systemInstruction,
+    maxOutputTokens,
     tools: [
       {
         functionDeclarations: [
@@ -517,9 +776,7 @@ function normalizeOptionalOrderDate(raw: unknown): string | null {
 async function executeTrackSingleOrder(
   args: Record<string, unknown>
 ): Promise<RpcToolResult> {
-  const p_store_identifier = normalizeStoreIdentifier(
-    args.p_store_identifier ?? args.storeName
-  );
+  const p_store_identifier = normalizeStoreIdentifier();
   const p_invoice_number = normalizeInvoiceNumber(
     args.p_invoice_number ?? args.invoiceNumber
   );
@@ -588,9 +845,7 @@ async function executeTrackOrdersByPhoneDate(
     args.p_order_date ?? args.orderDate
   );
   const p_order_date = parsedDate || getTodayWibDate();
-  const p_store_identifier = normalizeStoreIdentifier(
-    args.p_store_identifier ?? args.storeName
-  );
+  const p_store_identifier = normalizeStoreIdentifier();
 
   const supabase = getSupabaseClient();
   if (!supabase) {
@@ -651,9 +906,7 @@ async function executeTrackOrders30dByPhone(
     };
   }
 
-  const p_store_identifier = normalizeStoreIdentifier(
-    args.p_store_identifier ?? args.storeName
-  );
+  const p_store_identifier = normalizeStoreIdentifier();
 
   const supabase = getSupabaseClient();
   if (!supabase) {
@@ -700,12 +953,8 @@ async function executeTrackOrders30dByPhone(
   }
 }
 
-async function executeWorkshopQueueSummary(
-  args: Record<string, unknown>
-): Promise<RpcToolResult> {
-  const p_store_identifier = normalizeStoreIdentifier(
-    args.p_store_identifier ?? args.storeName
-  );
+async function executeWorkshopQueueSummary(): Promise<RpcToolResult> {
+  const p_store_identifier = normalizeStoreIdentifier();
 
   const supabase = getSupabaseClient();
   if (!supabase) {
@@ -748,13 +997,6 @@ async function executeWorkshopQueueSummary(
   }
 }
 
-function formatRupiah(value: unknown): string | null {
-  if (value === null || value === undefined || value === "") return null;
-  const num = Number(value);
-  if (!Number.isFinite(num)) return null;
-  return `Rp ${num.toLocaleString("id-ID")}`;
-}
-
 function formatShortWibDate(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
   const parsed = new Date(value);
@@ -792,7 +1034,7 @@ function buildDeterministicToolFallbackReply(
     const lines = [
       `Detail Nota: ${inv}`,
       `- Nama Pelanggan: ${maskedName}`,
-      `- Status Pesanan: ${statusLabel} (${statusDesc})`,
+      `- Status Pesanan: ${statusLabel}${statusDesc ? ` (${statusDesc})` : ""}`,
       `- Ringkasan Item:`,
     ];
 
@@ -818,12 +1060,14 @@ function buildDeterministicToolFallbackReply(
         lines.push(`  - ${parts.join(" - ")}`);
       }
     } else {
-      const fallbackSummary = String(order.item_summary || order.summary || "Pesanan Cetak");
+      const fallbackSummary = String(
+        order.item_summary || order.summary || "Pesanan Cetak"
+      );
       lines.push(`  - ${fallbackSummary}`);
     }
 
     lines.push(
-      "\nSilakan kunjungi workshop kami di Jl. Prof. M. Yamin, Crebonan, Karanganyar (Buka Senin - Sabtu, 08.00 - 01.00 WIB) untuk pengambilan pesanan. Ada yang ingin ditanyakan lagi Kak?"
+      "\nSilakan kunjungi workshop kami di Jl. Prof. M. Yamin, Crebonan, Karanganyar (Senin–Sabtu, 08.00–01.00 WIB). Ada yang ingin ditanyakan lagi Kak?"
     );
     return lines.join("\n");
   }
@@ -851,22 +1095,20 @@ function buildDeterministicToolFallbackReply(
         const itemSummary = String(ord.item_summary || ord.summary || "");
         const createdDate = formatShortWibDate(ord.created_at);
 
-        const details: string[] = [`Status: **${statusLabel}**`];
-
         lines.push(
-          `- **${inv}**${createdDate ? ` (${createdDate})` : ""}: ${details.join(" | ")}${itemSummary ? ` — ${itemSummary}` : ""}`
+          `- **${inv}**${createdDate ? ` (${createdDate})` : ""}: Status: **${statusLabel}**${itemSummary ? ` — ${itemSummary}` : ""}`
         );
       }
 
       lines.push(
-        "\nUntuk detail harga atau bantuan pembayaran, silakan hubungi **WhatsApp CS** kami ya Kak."
+        "\nAda nomor nota tertentu yang ingin dicek lebih detail, Kak?"
       );
       return lines.join("\n");
     }
 
     return toolName === "track_orders_30d_by_phone"
-      ? "Halo Kak, belum ditemukan riwayat pesanan dalam 30 hari terakhir untuk nomor HP tersebut. Pastikan nomor HP yang digunakan sama dengan yang tercatat di nota, atau hubungi **WhatsApp CS** kami untuk bantuan cek manual ya Kak."
-      : "Halo Kak, belum ditemukan pesanan pada tanggal tersebut untuk nomor HP yang dimasukkan. Pastikan tanggal dan nomor HP sudah sesuai, atau hubungi **WhatsApp CS** kami jika butuh bantuan langsung ya Kak.";
+      ? "Halo Kak, belum ditemukan riwayat pesanan dalam 30 hari terakhir untuk nomor HP tersebut. Silakan hubungi **WhatsApp CS** kami untuk bantuan cek manual ya Kak."
+      : "Halo Kak, belum ditemukan pesanan pada tanggal tersebut untuk nomor HP yang dimasukkan. Silakan hubungi **WhatsApp CS** kami jika butuh bantuan langsung ya Kak.";
   }
 
   if (toolName === "get_workshop_queue_summary") {
@@ -895,7 +1137,7 @@ function buildDeterministicToolFallbackReply(
         `- Sedang Proses Cetak: **${processingOrders} pesanan** (${processingItems} item)`,
         `- Total Aktif di Workshop: **${totalActiveOrders} pesanan** (${totalActiveItems} item)`,
         `- Total Pesanan Masuk Hari Ini: **${todayOrders} pesanan**`,
-        "\nUntuk estimasi waktu selesai sesuai bahan dan ukuran cetakmu, silakan hubungi **WhatsApp CS** kami ya Kak.",
+        "\nAda pesanan yang ingin dicek atau dikonsultasikan lagi Kak?",
       ];
       return lines.join("\n");
     }
@@ -945,7 +1187,7 @@ async function executeToolCall(
     return executeTrackOrders30dByPhone(args);
   }
   if (name === "get_workshop_queue_summary") {
-    return executeWorkshopQueueSummary(args);
+    return executeWorkshopQueueSummary();
   }
   return {
     ok: false,
@@ -955,14 +1197,61 @@ async function executeToolCall(
 }
 
 export async function processChatRequest(
-  rawBody: unknown
+  rawBody: unknown,
+  resolvedClientId?: string
 ): Promise<ChatProcessResult> {
+  const supabase = getSupabaseClient();
+  const limits = await fetchBotLimitConfig(supabase);
+
   const bodyObj =
     rawBody && typeof rawBody === "object"
-      ? (rawBody as { messages?: unknown })
+      ? (rawBody as { messages?: unknown; clientId?: unknown })
       : {};
 
-  const formattedContents = normalizeMessages(bodyObj.messages);
+  // Validate message input length before checking rate limit / calling AI
+  const latestUserText = extractLatestUserText(bodyObj.messages);
+  if (!latestUserText) {
+    return {
+      status: 400,
+      body: { error: "Pesan chat tidak valid." },
+    };
+  }
+
+  if (latestUserText.length > limits.maxInputLength) {
+    return {
+      status: 200,
+      body: {
+        reply: `Mohon maaf ya Kak, pesan terlalu panjang (maksimal **${limits.maxInputLength} karakter**). Mohon persingkat pertanyaanmu agar Nala Bot bisa langsung membantu, atau hubungi **WhatsApp CS** untuk konsultasi panjang ya Kak.`,
+      },
+    };
+  }
+
+  const clientId =
+    (typeof resolvedClientId === "string" && resolvedClientId.trim()) ||
+    (typeof bodyObj.clientId === "string" && bodyObj.clientId.trim().slice(0, 80)) ||
+    "visitor:default";
+
+  // Enforce per-minute / per-hour / per-day rate limits (DB + memory guard)
+  const rateLimitResult = await checkAndRecordRateLimit(
+    supabase,
+    clientId,
+    limits
+  );
+  if (!rateLimitResult.allowed) {
+    return {
+      status: 200,
+      body: {
+        reply:
+          rateLimitResult.reason ||
+          "Batas penggunaan Nala Bot telah tercapai sementara. Silakan hubungi **WhatsApp CS** resmi kami ya Kak.",
+      },
+    };
+  }
+
+  const formattedContents = normalizeMessages(
+    bodyObj.messages,
+    limits.maxInputLength
+  );
   if (
     formattedContents.length === 0 ||
     formattedContents[formattedContents.length - 1].role !== "user"
@@ -996,7 +1285,8 @@ export async function processChatRequest(
     response = await generateWithFastFallback(
       ai,
       formattedContents,
-      systemInstruction
+      systemInstruction,
+      limits.maxOutputTokens
     );
   } catch {
     return {
@@ -1058,7 +1348,8 @@ export async function processChatRequest(
       const followUpResponse = await generateWithFastFallback(
         ai,
         followUpContents,
-        systemInstruction
+        systemInstruction,
+        limits.maxOutputTokens
       );
       const replyText = (followUpResponse.text || "").trim();
       return {
@@ -1119,7 +1410,8 @@ export default async function handler(req: any, res: any) {
       }
     }
 
-    const result = await processChatRequest(parsedBody);
+    const clientKey = extractClientIdentifierFromRequest(req);
+    const result = await processChatRequest(parsedBody, clientKey);
     return res.status(result.status).json(result.body);
   } catch (error: unknown) {
     console.error("[NalaBot] Vercel API Chat Error:", error);
