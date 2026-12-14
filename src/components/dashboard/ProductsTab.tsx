@@ -1,7 +1,22 @@
-import { useState, useEffect, type FormEvent } from "react";
+import { useState, useEffect, type FormEvent, type KeyboardEvent } from "react";
 import { supabase } from "../../lib/supabase";
-import { isPortfolioProductRow, sanitizeHttpUrl } from "../../lib/cms";
-import type { LandingProduct } from "../../types";
+import {
+  isPortfolioProductRow,
+  parseProductOrderConfig,
+  sanitizeHttpUrl,
+  serializeProductOrderConfig,
+} from "../../lib/cms";
+import {
+  COMMON_FINISHING_SUGGESTIONS,
+  formatPricingCategoryLabel,
+  inferDefaultProductOrderConfig,
+  resolveProductOrderConfig,
+} from "../../lib/onlineOrder";
+import type {
+  LandingProduct,
+  OnlineOrderPricingCategory,
+  ProductOrderConfig,
+} from "../../types";
 import LucideIcon from "../LucideIcon";
 import ImageUploadField from "./ImageUploadField";
 
@@ -18,6 +33,9 @@ interface ProductFormState {
   image_url: string;
   sort_order: number;
   is_active: boolean;
+  pricingCategory: OnlineOrderPricingCategory;
+  materials: string[];
+  finishings: string[];
 }
 
 const EMPTY_FORM: ProductFormState = {
@@ -28,7 +46,28 @@ const EMPTY_FORM: ProductFormState = {
   image_url: "",
   sort_order: 1,
   is_active: true,
+  pricingCategory: "per_pcs",
+  materials: [],
+  finishings: ["Tanpa Finishing"],
 };
+
+function mergeUniqueEntries(existing: string[], rawInput: string): string[] {
+  const parts = rawInput
+    .split(/[\n,;]+/)
+    .map((s) => s.trim().replace(/\s+/g, " "))
+    .filter(Boolean);
+  if (parts.length === 0) return existing;
+  const seen = new Set(existing.map((item) => item.toLowerCase()));
+  const next = [...existing];
+  for (const part of parts) {
+    const clean = part.slice(0, 80);
+    if (!seen.has(clean.toLowerCase())) {
+      seen.add(clean.toLowerCase());
+      next.push(clean);
+    }
+  }
+  return next.slice(0, 40);
+}
 
 export default function ProductsTab({
   onContentMutated,
@@ -39,7 +78,10 @@ export default function ProductsTab({
   const [search, setSearch] = useState("");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingLegacyConfigHint, setEditingLegacyConfigHint] = useState(false);
   const [form, setForm] = useState<ProductFormState>({ ...EMPTY_FORM });
+  const [materialInput, setMaterialInput] = useState("");
+  const [finishingInput, setFinishingInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -85,26 +127,132 @@ export default function ProductsTab({
         ? Math.max(...items.map((i) => Number(i.sort_order) || 0)) + 1
         : 1;
     setEditingId(null);
-    setForm({ ...EMPTY_FORM, sort_order: nextOrder });
+    setEditingLegacyConfigHint(false);
+    setForm({
+      ...EMPTY_FORM,
+      materials: [],
+      finishings: ["Tanpa Finishing"],
+      sort_order: nextOrder,
+    });
+    setMaterialInput("");
+    setFinishingInput("");
     setErrorMessage(null);
     setSuccessMessage(null);
     setEditorOpen(true);
   };
 
   const openEdit = (item: LandingProduct) => {
+    const parsed = parseProductOrderConfig(item.short_description);
+    const resolvedConfig = resolveProductOrderConfig(parsed.orderConfig, {
+      title: item.title,
+      categoryBadge: item.category_badge,
+      shortDescription: parsed.cleanDescription,
+      specPriceText: item.spec_price_text,
+    });
+
     setEditingId(item.id);
+    setEditingLegacyConfigHint(!parsed.orderConfig);
     setForm({
       title: item.title || "",
       category_badge: item.category_badge || "",
-      short_description: item.short_description || "",
+      short_description: parsed.cleanDescription,
       spec_price_text: item.spec_price_text || "",
       image_url: item.image_url || "",
       sort_order: Number(item.sort_order) || 0,
       is_active: Boolean(item.is_active),
+      pricingCategory: resolvedConfig.pricingCategory,
+      materials: [...resolvedConfig.materials],
+      finishings: [...resolvedConfig.finishings],
     });
+    setMaterialInput("");
+    setFinishingInput("");
     setErrorMessage(null);
     setSuccessMessage(null);
     setEditorOpen(true);
+  };
+
+  const handleAddMaterial = () => {
+    if (!materialInput.trim()) return;
+    setForm((prev) => ({
+      ...prev,
+      materials: mergeUniqueEntries(prev.materials, materialInput),
+    }));
+    setMaterialInput("");
+  };
+
+  const handleMaterialKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleAddMaterial();
+    }
+  };
+
+  const handleRemoveMaterial = (target: string) => {
+    setForm((prev) => ({
+      ...prev,
+      materials: prev.materials.filter((m) => m !== target),
+    }));
+  };
+
+  const handleAddFinishing = () => {
+    if (!finishingInput.trim()) return;
+    setForm((prev) => ({
+      ...prev,
+      finishings: mergeUniqueEntries(prev.finishings, finishingInput),
+    }));
+    setFinishingInput("");
+  };
+
+  const handleFinishingKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleAddFinishing();
+    }
+  };
+
+  const handleToggleQuickFinishing = (label: string) => {
+    setForm((prev) => {
+      const exists = prev.finishings.some(
+        (f) => f.toLowerCase() === label.toLowerCase()
+      );
+      if (exists) {
+        return {
+          ...prev,
+          finishings: prev.finishings.filter(
+            (f) => f.toLowerCase() !== label.toLowerCase()
+          ),
+        };
+      }
+      return {
+        ...prev,
+        finishings: mergeUniqueEntries(prev.finishings, label),
+      };
+    });
+  };
+
+  const handleRemoveFinishing = (target: string) => {
+    setForm((prev) => ({
+      ...prev,
+      finishings: prev.finishings.filter((f) => f !== target),
+    }));
+  };
+
+  const handleApplyAutoPreset = () => {
+    const inferred = inferDefaultProductOrderConfig({
+      title: form.title,
+      categoryBadge: form.category_badge,
+      shortDescription: form.short_description,
+      specPriceText: form.spec_price_text,
+    });
+    setForm((prev) => ({
+      ...prev,
+      pricingCategory: inferred.pricingCategory,
+      materials: [...inferred.materials],
+      finishings: [...inferred.finishings],
+    }));
+    setMaterialInput("");
+    setFinishingInput("");
+    setErrorMessage(null);
   };
 
   const handleSave = async (e: FormEvent) => {
@@ -130,14 +278,45 @@ export default function ProductsTab({
       return;
     }
 
+    // Ikut sertakan teks yang belum sempat ditekan tombol Tambah
+    const finalMaterials = materialInput.trim()
+      ? mergeUniqueEntries(form.materials, materialInput)
+      : form.materials;
+    const finalFinishings = finishingInput.trim()
+      ? mergeUniqueEntries(form.finishings, finishingInput)
+      : form.finishings;
+
+    if (finalMaterials.length === 0) {
+      setErrorMessage(
+        "Daftar Bahan Terkunci wajib memiliki minimal 1 pilihan bahan resmi."
+      );
+      return;
+    }
+
+    if (finalFinishings.length === 0) {
+      setErrorMessage(
+        'Daftar Finishing Terkunci wajib memiliki minimal 1 opsi (mis. "Tanpa Finishing").'
+      );
+      return;
+    }
+
     setSaving(true);
     setErrorMessage(null);
     setSuccessMessage(null);
 
+    const orderConfig: ProductOrderConfig = {
+      pricingCategory: form.pricingCategory,
+      materials: finalMaterials,
+      finishings: finalFinishings,
+    };
+
     const payload = {
       title,
       category_badge: form.category_badge.trim(),
-      short_description: form.short_description.trim(),
+      short_description: serializeProductOrderConfig(
+        form.short_description,
+        orderConfig
+      ),
       spec_price_text: form.spec_price_text.trim(),
       image_url: trimmedImg,
       sort_order: Number.isFinite(Number(form.sort_order))
@@ -159,10 +338,13 @@ export default function ProductsTab({
       } else {
         setEditorOpen(false);
         setEditingId(null);
+        setEditingLegacyConfigHint(false);
+        setMaterialInput("");
+        setFinishingInput("");
         setSuccessMessage(
           editingId
-            ? "Produk / layanan berhasil diperbarui."
-            : "Produk / layanan baru berhasil ditambahkan."
+            ? "Produk & konfigurasi order berhasil diperbarui."
+            : "Produk baru & konfigurasi order berhasil ditambahkan."
         );
         await loadProducts();
         onContentMutated?.();
@@ -228,10 +410,13 @@ export default function ProductsTab({
   const filteredItems = items.filter((item) => {
     const q = search.trim().toLowerCase();
     if (!q) return true;
+    const cleanDesc = parseProductOrderConfig(
+      item.short_description
+    ).cleanDescription;
     return (
       item.title.toLowerCase().includes(q) ||
       (item.category_badge || "").toLowerCase().includes(q) ||
-      (item.short_description || "").toLowerCase().includes(q)
+      cleanDesc.toLowerCase().includes(q)
     );
   });
 
@@ -403,6 +588,226 @@ export default function ProductsTab({
             </div>
           </div>
 
+          {/* Konfigurasi Order POS (/order) — Tanpa Tabel Baru */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h4 className="font-display font-bold text-sm text-slate-900">
+                  Konfigurasi Order POS (`/order`)
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Tentukan kategori hitung, daftar bahan terkunci, dan daftar finishing resmi agar sinkron dengan alur order `app.nalamedia.com`.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleApplyAutoPreset}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:border-cmyk-magenta hover:text-cmyk-magenta transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <LucideIcon name="Sparkles" size={13} />
+                <span>Isi Preset Otomatis</span>
+              </button>
+            </div>
+
+            {editingLegacyConfigHint && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                Produk ini belum memiliki aturan terkunci tersimpan — nilai di bawah diisi saran otomatis. Sesuaikan lalu klik <strong>Simpan Produk</strong> untuk menguncinya.
+              </p>
+            )}
+
+            {/* 1. Tipe Hitung / Kategori */}
+            <div className="space-y-1.5">
+              <span className="block text-xs font-bold text-slate-700">
+                Tipe Hitung / Kategori *
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm((p) => ({ ...p, pricingCategory: "per_luas" }))
+                  }
+                  className={`text-left px-3.5 py-2.5 rounded-lg border transition-colors cursor-pointer ${
+                    form.pricingCategory === "per_luas"
+                      ? "bg-rose-50 border-cmyk-magenta text-slate-900"
+                      : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold">Per Luas</span>
+                    {form.pricingCategory === "per_luas" && (
+                      <LucideIcon
+                        name="CheckCircle"
+                        size={14}
+                        className="text-cmyk-magenta"
+                      />
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Menampilkan input wajib Ukuran P × L (cm) di form `/order`.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm((p) => ({ ...p, pricingCategory: "per_pcs" }))
+                  }
+                  className={`text-left px-3.5 py-2.5 rounded-lg border transition-colors cursor-pointer ${
+                    form.pricingCategory === "per_pcs"
+                      ? "bg-rose-50 border-cmyk-magenta text-slate-900"
+                      : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold">Per Pcs</span>
+                    {form.pricingCategory === "per_pcs" && (
+                      <LucideIcon
+                        name="CheckCircle"
+                        size={14}
+                        className="text-cmyk-magenta"
+                      />
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Menyembunyikan input Ukuran (cukup Bahan, Finishing, Nama Item, Qty).
+                  </p>
+                </button>
+              </div>
+            </div>
+
+            {/* 2. Daftar Bahan Terkunci */}
+            <div className="space-y-2">
+              <label
+                htmlFor="prod_locked_material_input"
+                className="block text-xs font-bold text-slate-700"
+              >
+                Daftar Bahan Terkunci * ({form.materials.length})
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="prod_locked_material_input"
+                  type="text"
+                  value={materialInput}
+                  onChange={(e) => setMaterialInput(e.target.value)}
+                  onKeyDown={handleMaterialKeyDown}
+                  placeholder="Contoh: Flexi Cina 280gr (pisahkan koma untuk tambah banyak)"
+                  className="flex-1 bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-cmyk-magenta focus:ring-1 focus:ring-cmyk-magenta"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddMaterial}
+                  className="px-3.5 py-2 rounded-lg text-xs font-bold text-white bg-slate-900 hover:bg-cmyk-magenta transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  + Tambah
+                </button>
+              </div>
+              {form.materials.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {form.materials.map((mat) => (
+                    <span
+                      key={mat}
+                      className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-800"
+                    >
+                      <span>{mat}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMaterial(mat)}
+                        aria-label={`Hapus bahan ${mat}`}
+                        className="p-0.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <LucideIcon name="X" size={12} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-rose-600">
+                  Belum ada bahan ditambahkan. Pelanggan wajib memilih dari daftar ini.
+                </p>
+              )}
+            </div>
+
+            {/* 3. Daftar Finishing Terkunci */}
+            <div className="space-y-2">
+              <label
+                htmlFor="prod_locked_finishing_input"
+                className="block text-xs font-bold text-slate-700"
+              >
+                Daftar Finishing Terkunci * ({form.finishings.length})
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="prod_locked_finishing_input"
+                  type="text"
+                  value={finishingInput}
+                  onChange={(e) => setFinishingInput(e.target.value)}
+                  onKeyDown={handleFinishingKeyDown}
+                  placeholder="Contoh: Tanpa Finishing, Mata Ayam (Ring), Lipat Pas"
+                  className="flex-1 bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-cmyk-magenta focus:ring-1 focus:ring-cmyk-magenta"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddFinishing}
+                  className="px-3.5 py-2 rounded-lg text-xs font-bold text-white bg-slate-900 hover:bg-cmyk-magenta transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  + Tambah
+                </button>
+              </div>
+
+              {/* Saran cepat finishing umum */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-slate-500 mr-0.5">
+                  Pilih cepat:
+                </span>
+                {COMMON_FINISHING_SUGGESTIONS.map((opt) => {
+                  const selected = form.finishings.some(
+                    (f) => f.toLowerCase() === opt.toLowerCase()
+                  );
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => handleToggleQuickFinishing(opt)}
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                        selected
+                          ? "bg-rose-50 border-cmyk-magenta text-cmyk-magenta"
+                          : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"
+                      }`}
+                    >
+                      {selected ? "✓ " : "+ "}
+                      {opt}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {form.finishings.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {form.finishings.map((fin) => (
+                    <span
+                      key={fin}
+                      className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-800"
+                    >
+                      <span>{fin}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveFinishing(fin)}
+                        aria-label={`Hapus finishing ${fin}`}
+                        className="p-0.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <LucideIcon name="X" size={12} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-rose-600">
+                  Tambahkan minimal 1 opsi finishing (mis. Tanpa Finishing).
+                </p>
+              )}
+            </div>
+          </div>
+
           <div className="pt-2 border-t border-slate-100">
             <ImageUploadField
               id="prod_image_url"
@@ -491,6 +896,14 @@ export default function ProductsTab({
           <div className="divide-y divide-slate-100">
             {filteredItems.map((item) => {
               const safeImg = sanitizeHttpUrl(item.image_url);
+              const parsed = parseProductOrderConfig(item.short_description);
+              const resolved = resolveProductOrderConfig(parsed.orderConfig, {
+                title: item.title,
+                categoryBadge: item.category_badge,
+                shortDescription: parsed.cleanDescription,
+                specPriceText: item.spec_price_text,
+              });
+
               return (
                 <div
                   key={item.id}
@@ -526,11 +939,21 @@ export default function ProductsTab({
                         )}
                       </div>
                       <p className="text-xs text-slate-500 line-clamp-1 mt-0.5">
-                        {item.short_description || "—"}
+                        {parsed.cleanDescription || "—"}
                       </p>
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 mt-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 mt-1">
                         <span className="font-mono tabular-nums">
                           Urutan #{item.sort_order}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-bold text-cmyk-magenta">
+                          {formatPricingCategoryLabel(resolved.pricingCategory)}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">
+                          {resolved.materials.length} bahan ·{" "}
+                          {resolved.finishings.length} finishing
+                          {!parsed.orderConfig && " (default)"}
                         </span>
                         {item.spec_price_text && (
                           <>
@@ -579,7 +1002,7 @@ export default function ProductsTab({
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
-                          className="px-2 py-1.5 rounded-lg text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
                         >
                           Batal
                         </button>

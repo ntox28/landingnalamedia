@@ -5,6 +5,8 @@ import type {
   LandingProduct,
   LandingSiteSettings,
   LandingTestimonial,
+  OnlineOrderPricingCategory,
+  ProductOrderConfig,
 } from "../types";
 import heroDefaultImg from "../assets/images/Hero_Nala.png";
 import stickerDefaultImg from "../assets/images/nala_stickers_labels_1784167983123.jpg";
@@ -59,6 +61,91 @@ export function stripPortfolioPrefix(
 export function formatPortfolioCategoryBadge(category: string): string {
   const clean = stripPortfolioPrefix(category);
   return clean ? `PORTFOLIO: ${clean}` : "PORTFOLIO: Umum";
+}
+
+const ORDER_CONFIG_MARKER_START = "<!--NALA_ORDER_CFG:";
+const ORDER_CONFIG_MARKER_END = "-->";
+const ORDER_CONFIG_REGEX = /<!--NALA_ORDER_CFG:([\s\S]*?)-->/g;
+
+function cleanStringArray(values: unknown): string[] {
+  if (!Array.isArray(values)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const val of values) {
+    if (typeof val !== "string") continue;
+    const trimmed = val.trim().replace(/\s+/g, " ").slice(0, 80);
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+    if (result.length >= 40) break;
+  }
+  return result;
+}
+
+/**
+ * Memisahkan deskripsi bersih produk dengan JSON konfigurasi order
+ * yang disematkan pada kolom `landing_products.short_description`
+ * agar tidak membutuhkan tabel atau kolom baru di Supabase.
+ */
+export function parseProductOrderConfig(
+  rawShortDescription: string | null | undefined
+): {
+  cleanDescription: string;
+  orderConfig: ProductOrderConfig | null;
+} {
+  const raw = typeof rawShortDescription === "string" ? rawShortDescription : "";
+  if (!raw.includes(ORDER_CONFIG_MARKER_START)) {
+    return { cleanDescription: raw.trim(), orderConfig: null };
+  }
+
+  let parsedConfig: ProductOrderConfig | null = null;
+  let match: RegExpExecArray | null = null;
+  const matcher = new RegExp(ORDER_CONFIG_REGEX.source, "g");
+  while ((match = matcher.exec(raw)) !== null) {
+    const jsonPayload = match[1]?.trim();
+    if (!jsonPayload) continue;
+    try {
+      const obj = JSON.parse(jsonPayload) as Partial<ProductOrderConfig>;
+      if (obj && typeof obj === "object") {
+        const pricingCategory: OnlineOrderPricingCategory =
+          obj.pricingCategory === "per_luas" ? "per_luas" : "per_pcs";
+        parsedConfig = {
+          pricingCategory,
+          materials: cleanStringArray(obj.materials),
+          finishings: cleanStringArray(obj.finishings),
+        };
+      }
+    } catch {
+      // Abaikan payload rusak, tetap kembalikan deskripsi bersih
+    }
+  }
+
+  const cleanDescription = raw.replace(ORDER_CONFIG_REGEX, "").trim();
+  return { cleanDescription, orderConfig: parsedConfig };
+}
+
+export function stripProductOrderConfig(
+  rawShortDescription: string | null | undefined
+): string {
+  return parseProductOrderConfig(rawShortDescription).cleanDescription;
+}
+
+export function serializeProductOrderConfig(
+  cleanDescription: string,
+  config: ProductOrderConfig
+): string {
+  const cleanText = cleanDescription.replace(ORDER_CONFIG_REGEX, "").trim();
+  const normalizedConfig: ProductOrderConfig = {
+    pricingCategory: config.pricingCategory === "per_luas" ? "per_luas" : "per_pcs",
+    materials: cleanStringArray(config.materials),
+    finishings: cleanStringArray(config.finishings),
+  };
+  const marker = `${ORDER_CONFIG_MARKER_START}${JSON.stringify(
+    normalizedConfig
+  )}${ORDER_CONFIG_MARKER_END}`;
+  return cleanText ? `${cleanText}\n${marker}` : marker;
 }
 
 export const DEFAULT_SITE_SETTINGS: LandingSiteSettings = {

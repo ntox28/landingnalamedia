@@ -86,6 +86,19 @@ export default function Footer({
             </h4>
             <ul className="space-y-2.5 text-xs sm:text-sm">
               <li>
+                <a
+                  href="/order"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate("order");
+                  }}
+                  className="text-cmyk-magenta font-bold hover:text-white transition-colors"
+                  id="footer-link-order"
+                >
+                  Order Now (Pesan Online)
+                </a>
+              </li>
+              <li>
                 <a href="/#portofolio" onClick={(e) => handleHomeLink(e, "#portofolio")} className="hover:text-cmyk-magenta transition-colors" id="footer-link-portfolio">Portofolio Hasil Cetak</a>
               </li>
               <li>

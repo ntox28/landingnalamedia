@@ -40,6 +40,7 @@ export interface BenefitItem {
 
 export type AppRoute =
   | "home"
+  | "order"
   | "saas"
   | "track"
   | "articles"
@@ -179,6 +180,77 @@ export interface LiveOrderTickerItem {
   item_summary: string;
   status: string;
 }
+
+export type OnlineOrderPickupMethod = "ambil_workshop" | "kirim_kurir";
+
+export type OnlineOrderPricingCategory = "per_luas" | "per_pcs";
+
+export interface ProductOrderConfig {
+  pricingCategory: OnlineOrderPricingCategory;
+  materials: string[];
+  finishings: string[];
+}
+
+export interface OnlineOrderProduct {
+  id: string;
+  title: string;
+  categoryBadge: string;
+  primaryCategory: string;
+  shortDescription: string;
+  specPriceText: string;
+  imageUrl: string;
+  sortOrder: number;
+  fromCms: boolean;
+  orderConfig: ProductOrderConfig;
+  hasExplicitOrderConfig: boolean;
+}
+
+export interface OnlineOrderProfile {
+  customerName: string;
+  whatsappNumber: string;
+  defaultDesignLink: string;
+  updatedAt: string;
+}
+
+export interface OnlineOrderDraftItem {
+  draftItemId: string;
+  productId: string;
+  productTitle: string;
+  categoryBadge: string;
+  specPriceText: string;
+  imageUrl: string;
+  pricingCategory: OnlineOrderPricingCategory;
+  material: string;
+  finishing: string;
+  itemName: string;
+  widthCm: string;
+  heightCm: string;
+  qty: number;
+}
+
+export interface OnlineOrderDraft {
+  items: OnlineOrderDraftItem[];
+  designLink: string;
+  pickupMethod: OnlineOrderPickupMethod;
+  generalNote: string;
+  updatedAt: string;
+}
+
+export interface OnlineOrderHistoryEntry {
+  localOrderRef: string;
+  createdAt: string;
+  customerName: string;
+  whatsappNumber: string;
+  pickupMethod: OnlineOrderPickupMethod;
+  designLink: string;
+  generalNote: string;
+  items: OnlineOrderDraftItem[];
+  itemCount: number;
+  itemsSummary: string;
+  formattedText: string;
+  channel: "whatsapp" | "copy";
+}
+
 
 
 

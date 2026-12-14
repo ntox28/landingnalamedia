@@ -68,6 +68,12 @@ export default function Header({
     onNavigate("saas");
   };
 
+  const handleOrderClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    setMobileMenuOpen(false);
+    onNavigate("order");
+  };
+
   const isArticlesActive =
     currentRoute === "articles" || currentRoute === "article-detail";
 
@@ -114,7 +120,7 @@ export default function Header({
             </a>
 
             {/* Desktop Navigation */}
-            <nav className="hidden lg:flex items-center gap-4 xl:gap-6" aria-label="Navigasi Utama">
+            <nav className="hidden lg:flex items-center gap-3.5 xl:gap-5" aria-label="Navigasi Utama">
               {homeMenuItemsBeforeTrack.map((item, index) => (
                 <a
                   key={index}
@@ -172,18 +178,33 @@ export default function Header({
               </button>
             </nav>
 
-            <div className="flex items-center gap-4 sm:gap-5 shrink-0">
-              {/* Primary CTA Button */}
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+              {/* Order Now Primary Magenta Button */}
+              <a
+                href="/order"
+                onClick={handleOrderClick}
+                className={`inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-full text-xs font-bold transition-all duration-200 whitespace-nowrap shrink-0 ${
+                  currentRoute === "order"
+                    ? "bg-slate-900 text-white shadow-sm"
+                    : "text-white bg-cmyk-magenta hover:bg-cmyk-magenta-hover shadow-md hover:shadow-lg shadow-rose-200/50 hover:-translate-y-0.5 active:translate-y-0"
+                }`}
+                id="header-cta-order"
+              >
+                <LucideIcon name="Package" size={14} />
+                <span>Order Now</span>
+              </a>
+
+              {/* WhatsApp Secondary CTA (Desktop) */}
               <div className="hidden sm:flex items-center">
                 <a
                   href={waLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-bold text-white bg-cmyk-magenta hover:bg-cmyk-magenta-hover transition-all duration-300 shadow-md hover:shadow-lg shadow-rose-200/50 hover:-translate-y-0.5 active:translate-y-0 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-900 hover:text-white transition-all duration-200 whitespace-nowrap shrink-0"
                   id="header-cta"
                 >
-                  <span>WhatsApp Chat</span>
-                  <LucideIcon name="Send" size={14} />
+                  <span>WhatsApp</span>
+                  <LucideIcon name="Send" size={13} />
                 </a>
               </div>
 
@@ -256,12 +277,21 @@ export default function Header({
               >
                 Aplikasi Digital Printing
               </button>
-              <div className="pt-2">
+              <div className="pt-2 space-y-2">
+                <a
+                  href="/order"
+                  onClick={handleOrderClick}
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold text-white bg-cmyk-magenta hover:bg-cmyk-magenta-hover transition-colors shadow-md"
+                  id="mobile-header-cta-order"
+                >
+                  <LucideIcon name="Package" size={16} />
+                  <span>Order Now</span>
+                </a>
                 <a
                   href={waLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold text-white bg-cmyk-magenta hover:bg-cmyk-magenta-hover transition-colors shadow-md"
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 transition-colors"
                   id="mobile-header-cta"
                 >
                   <LucideIcon name="MessageSquare" size={16} />

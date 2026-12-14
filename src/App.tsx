@@ -23,6 +23,7 @@ import SaasPage from "./components/SaasPage";
 import LegalPage from "./components/LegalPage";
 import OrderTrackingPage from "./components/OrderTrackingPage";
 import BriefBuilderModal from "./components/BriefBuilderModal";
+import OnlineOrderPage from "./components/order/OnlineOrderPage";
 
 interface ParsedLocation {
   route: AppRoute;
@@ -35,6 +36,10 @@ function parseLocationFromPathname(pathname: string): ParsedLocation {
 
   if (normalized === "/dashboard") {
     return { route: "dashboard", tenantSlug: null, articleSlug: null };
+  }
+
+  if (normalized === "/order") {
+    return { route: "order", tenantSlug: null, articleSlug: null };
   }
 
   if (normalized === "/artikel") {
@@ -100,6 +105,8 @@ function getPathnameForRoute(
   switch (route) {
     case "dashboard":
       return "/dashboard";
+    case "order":
+      return "/order";
     case "articles":
       return "/artikel";
     case "article-detail":
@@ -136,6 +143,16 @@ export default function App() {
     articlesFromDatabase: false,
   });
   const [briefModalOpen, setBriefModalOpen] = useState(false);
+  const [selectedOrderProductId, setSelectedOrderProductId] = useState<
+    string | null
+  >(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get("product")?.trim() || null;
+    } catch {
+      return null;
+    }
+  });
 
   const { route: currentRoute, tenantSlug, articleSlug } = locationState;
 
@@ -199,6 +216,14 @@ export default function App() {
     []
   );
 
+  const handleSelectProductForOrder = useCallback(
+    (productId: string) => {
+      setSelectedOrderProductId(productId);
+      handleNavigate("order");
+    },
+    [handleNavigate]
+  );
+
   if (currentRoute === "dashboard") {
     return (
       <div className="min-h-screen selection:bg-rose-500 selection:text-white">
@@ -233,6 +258,7 @@ export default function App() {
               portfolioItems={landingData.portfolioItems}
               whatsappNumber={landingData.settings.whatsapp_number}
               onOpenBriefBuilder={() => setBriefModalOpen(true)}
+              onSelectProductForOrder={handleSelectProductForOrder}
             />
             <WhyChooseUs whatsappNumber={landingData.settings.whatsapp_number} />
             <HowToOrder whatsappNumber={landingData.settings.whatsapp_number} />
@@ -243,6 +269,17 @@ export default function App() {
               onOpenBriefBuilder={() => setBriefModalOpen(true)}
             />
           </>
+        )}
+
+        {currentRoute === "order" && (
+          <OnlineOrderPage
+            products={landingData.products}
+            siteSettings={landingData.settings}
+            initialProductId={selectedOrderProductId}
+            onInitialProductHandled={() => setSelectedOrderProductId(null)}
+            onNavigate={handleNavigate}
+            onOpenBriefBuilder={() => setBriefModalOpen(true)}
+          />
         )}
 
         {currentRoute === "articles" && (
@@ -275,14 +312,18 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer Details */}
-      <Footer
-        siteSettings={landingData.settings}
-        onNavigate={handleNavigate}
-      />
+      {/* Footer Details (disembunyikan khusus di mobile /order agar tidak menumpuk dengan bottom nav) */}
+      <div className={currentRoute === "order" ? "hidden md:block" : ""}>
+        <Footer
+          siteSettings={landingData.settings}
+          onNavigate={handleNavigate}
+        />
+      </div>
 
-      {/* AI Floating Chat Widget */}
-      <FloatingAIChat whatsappNumber={landingData.settings.whatsapp_number} />
+      {/* AI Floating Chat Widget (disembunyikan saat berada di /order agar tidak bertumpuk dengan sticky bar) */}
+      {currentRoute !== "order" && (
+        <FloatingAIChat whatsappNumber={landingData.settings.whatsapp_number} />
+      )}
 
       {/* Client-side Rule-based Brief & AI Prompt Builder Modal */}
       <BriefBuilderModal
