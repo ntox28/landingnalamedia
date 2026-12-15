@@ -210,6 +210,23 @@ export interface OnlineOrderProfile {
   whatsappNumber: string;
   defaultDesignLink: string;
   updatedAt: string;
+  email?: string;
+  avatarUrl?: string;
+  googleSub?: string;
+  savedAddress?: string;
+  defaultUnit?: "cm" | "m";
+}
+
+export type OrderAuthMode = "google" | "guest";
+
+export interface OrderAuthSession {
+  mode: OrderAuthMode;
+  accountId: string; // "guest" or hashed/sanitized google sub
+  googleSub?: string;
+  email?: string;
+  name?: string;
+  avatarUrl?: string;
+  loggedInAt: string;
 }
 
 export interface OnlineOrderDraftItem {
@@ -250,7 +267,3 @@ export interface OnlineOrderHistoryEntry {
   formattedText: string;
   channel: "whatsapp" | "copy";
 }
-
-
-
-

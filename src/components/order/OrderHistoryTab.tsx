@@ -15,8 +15,8 @@ import {
   buildOnlineOrderWhatsAppUrl,
   formatOrderTimestamp,
   formatPickupMethodLabel,
+  validateOptionalDesignLink,
 } from "../../lib/onlineOrder";
-import { sanitizeHttpUrl } from "../../lib/cms";
 
 interface OrderHistoryTabProps {
   history: OnlineOrderHistoryEntry[];
@@ -142,7 +142,8 @@ export default function OrderHistoryTab({
       ) : (
         <div className="space-y-3">
           {history.map((entry) => {
-            const safeLink = sanitizeHttpUrl(entry.designLink, "");
+            const linkCheck = validateOptionalDesignLink(entry.designLink);
+            const safeLink = linkCheck.isValid ? linkCheck.sanitized : "";
             const waUrl = buildOnlineOrderWhatsAppUrl(
               adminWhatsappNumber,
               entry.formattedText

@@ -45,6 +45,7 @@ interface CartCheckoutDrawerProps {
   onEditItem: (item: OnlineOrderDraftItem) => void;
   onRecordHistory: (entry: OnlineOrderHistoryEntry) => void;
   onClearDraftItems: () => void;
+  onOpenHistory?: () => void;
 }
 
 export default function CartCheckoutDrawer({
@@ -58,12 +59,15 @@ export default function CartCheckoutDrawer({
   onEditItem,
   onRecordHistory,
   onClearDraftItems,
+  onOpenHistory,
 }: CartCheckoutDrawerProps) {
   const [orderRef, setOrderRef] = useState<string>(() => generateLocalOrderRef());
   const [showPreview, setShowPreview] = useState(false);
   const [copied, setCopied] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
+  const [completedEntry, setCompletedEntry] =
+    useState<OnlineOrderHistoryEntry | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -71,6 +75,7 @@ export default function CartCheckoutDrawer({
     setValidationError(null);
     setCopied(false);
     setActionToast(null);
+    setCompletedEntry(null);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
@@ -137,7 +142,7 @@ export default function CartCheckoutDrawer({
     }
     if (!linkValidation.isValid) {
       setValidationError(
-        "Format Link Desain tidak valid. Gunakan tautan https:// (mis. Google Drive) atau kosongkan."
+        "Link Desain hanya mendukung tautan https:// resmi dari Google Drive atau Canva (atau kosongkan jika kirim lewat WA)."
       );
       return false;
     }
@@ -190,9 +195,12 @@ export default function CartCheckoutDrawer({
     if (!validateBeforeAction()) return;
     const ok = await copyTextToClipboard(summaryText);
     if (ok) {
+      const entry = buildHistoryEntry("copy");
+      onRecordHistory(entry);
+      onClearDraftItems();
       setCopied(true);
-      onRecordHistory(buildHistoryEntry("copy"));
-      setActionToast("Ringkasan tersalin & tersimpan ke Riwayat Pesanan lokal.");
+      setCompletedEntry(entry);
+      setActionToast("Ringkasan tersalin, tersimpan di Riwayat & keranjang dikosongkan.");
       setTimeout(() => setCopied(false), 2500);
     }
   };
@@ -202,12 +210,15 @@ export default function CartCheckoutDrawer({
       e.preventDefault();
       return;
     }
-    onRecordHistory(buildHistoryEntry("whatsapp"));
+    const entry = buildHistoryEntry("whatsapp");
+    onRecordHistory(entry);
     // Bantu salin otomatis ke clipboard jika teks terlalu panjang untuk query URL
     if (isLongForWaUrl) {
       void copyTextToClipboard(summaryText);
     }
-    setActionToast("Pesanan disimpan ke Riwayat lokal & membuka WhatsApp CS.");
+    onClearDraftItems();
+    setCompletedEntry(entry);
+    setActionToast("Pesanan tersimpan di Riwayat, keranjang dikosongkan & membuka WhatsApp CS.");
   };
 
   const handleQtyChange = (draftItemId: string, delta: number) => {
@@ -257,14 +268,16 @@ export default function CartCheckoutDrawer({
                 id="cart-drawer-title"
                 className="font-display font-bold text-lg text-slate-900"
               >
-                Ringkasan &amp; Kirim Order
+                {completedEntry ? "Pesanan Siap Diproses" : "Ringkasan & Kirim Order"}
               </h2>
               <span className="font-mono text-xs font-semibold text-cmyk-magenta tabular-nums">
-                {orderRef}
+                {completedEntry ? completedEntry.localOrderRef : orderRef}
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              {draft.items.length} item dipilih · Harga final dikonfirmasi Admin CS via WA
+              {completedEntry
+                ? "Keranjang telah dikosongkan untuk pesanan baru"
+                : `${draft.items.length} item dipilih · Harga final dikonfirmasi Admin CS via WA`}
             </p>
           </div>
           <button
@@ -279,6 +292,86 @@ export default function CartCheckoutDrawer({
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6 bg-slate-50/70">
+          {completedEntry ? (
+            <section
+              aria-label="Konfirmasi pesanan selesai"
+              className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5"
+            >
+              <div className="flex items-start gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0">
+                  <Check className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <p className="text-xs font-bold text-emerald-700">
+                    {completedEntry.channel === "whatsapp"
+                      ? "Terkirim ke WhatsApp CS"
+                      : "Ringkasan Berhasil Disalin"}
+                  </p>
+                  <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">
+                    Pesanan {completedEntry.localOrderRef} Tersimpan
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Catatan order sudah masuk ke tab <strong>Pesanan</strong> dan
+                    keranjang aktif Anda sudah dikosongkan agar siap membuat
+                    pesanan baru.
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1.5 text-xs">
+                <p className="font-semibold text-slate-800">
+                  {completedEntry.itemsSummary}
+                </p>
+                <p className="text-slate-500">
+                  {completedEntry.customerName} · {completedEntry.whatsappNumber}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyTextToClipboard(completedEntry.formattedText);
+                    if (ok) {
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 2200);
+                    }
+                  }}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-4 h-4 text-emerald-600" />
+                      <span className="text-emerald-700">Teks Tersalin</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4" />
+                      <span>Salin Ulang Teks</span>
+                    </>
+                  )}
+                </button>
+
+                <a
+                  href={buildOnlineOrderWhatsAppUrl(
+                    adminWhatsappNumber,
+                    completedEntry.formattedText
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:border-cmyk-magenta hover:text-cmyk-magenta text-xs font-bold text-slate-800 inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>
+                    {completedEntry.channel === "copy"
+                      ? "Lanjut Kirim ke WhatsApp"
+                      : "Buka Ulang WhatsApp CS"}
+                  </span>
+                </a>
+              </div>
+            </section>
+          ) : (
+            <>
           {/* Section 1: Cart Items */}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
@@ -514,7 +607,7 @@ export default function CartCheckoutDrawer({
                 htmlFor="checkout-design-link"
                 className="block text-xs font-bold text-slate-700"
               >
-                Link File Desain Google Drive / Cloud (Opsional)
+                Link File Desain Google Drive / Canva (Opsional)
               </label>
               <div className="relative">
                 <Link2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -528,17 +621,17 @@ export default function CartCheckoutDrawer({
                   }}
                   placeholder={
                     profile.defaultDesignLink ||
-                    "https://drive.google.com/file/d/..."
+                    "https://drive.google.com/... atau https://www.canva.com/..."
                   }
                   className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-cmyk-magenta focus:ring-1 focus:ring-cmyk-magenta"
                 />
               </div>
               <p className="text-[11px] text-slate-500">
-                Kosongkan jika ingin melampirkan file desain langsung di chat WhatsApp CS.
+                Hanya menerima link resmi Google Drive atau Canva (pastikan akses diset ke <strong>Siapa saja yang memiliki link</strong>), atau kosongkan untuk kirim file di chat WA.
               </p>
               {!linkValidation.isValid && (
                 <p className="text-[11px] font-semibold text-rose-600">
-                  Link harus diawali https:// atau http:// yang valid.
+                  Demi keamanan, gunakan tautan https:// resmi dari drive.google.com, docs.google.com, canva.com, atau canva.link.
                 </p>
               )}
             </div>
@@ -623,47 +716,77 @@ export default function CartCheckoutDrawer({
               <span>{actionToast}</span>
             </div>
           )}
+            </>
+          )}
         </div>
 
-        {/* Sticky Footer Dual Actions */}
-        <div className="px-5 py-3.5 border-t border-slate-200 bg-white grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={handleCopySummary}
-            disabled={draft.items.length === 0}
-            className="min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
-            id="order-copy-summary-btn"
-          >
-            {copied ? (
-              <>
-                <Check className="w-4 h-4 text-emerald-600" />
-                <span className="text-emerald-700">Ringkasan Tersalin</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-4 h-4" />
-                <span>Salin Ringkasan</span>
-              </>
+        {/* Sticky Footer Actions */}
+        {completedEntry ? (
+          <div className="px-5 py-3.5 border-t border-slate-200 bg-white grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0">
+            {onOpenHistory && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenHistory();
+                }}
+                className="min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span>Lihat Tab Pesanan</span>
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className={`min-h-[46px] px-4 py-2.5 rounded-xl bg-cmyk-magenta hover:bg-cmyk-magenta-hover text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap ${
+                onOpenHistory ? "" : "sm:col-span-2"
+              }`}
+              id="order-done-new-order-btn"
+            >
+              <ShoppingBag className="w-4 h-4" />
+              <span>Buat Pesanan Baru</span>
+            </button>
+          </div>
+        ) : (
+          <div className="px-5 py-3.5 border-t border-slate-200 bg-white grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleCopySummary}
+              disabled={draft.items.length === 0}
+              className="min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-800 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+              id="order-copy-summary-btn"
+            >
+              {copied ? (
+                <>
+                  <Check className="w-4 h-4 text-emerald-600" />
+                  <span className="text-emerald-700">Ringkasan Tersalin</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4" />
+                  <span>Salin Ringkasan</span>
+                </>
+              )}
+            </button>
 
-          <a
-            href={draft.items.length > 0 ? waUrl : "#"}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={handleWhatsAppClick}
-            aria-disabled={draft.items.length === 0}
-            className={`min-h-[46px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-all whitespace-nowrap ${
-              draft.items.length === 0
-                ? "bg-slate-200 text-slate-400 pointer-events-none"
-                : "bg-cmyk-magenta hover:bg-cmyk-magenta-hover text-white active:scale-[0.98]"
-            }`}
-            id="order-send-whatsapp-btn"
-          >
-            <Send className="w-4 h-4" />
-            <span>Kirim ke WhatsApp CS</span>
-          </a>
-        </div>
+            <a
+              href={draft.items.length > 0 ? waUrl : "#"}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={handleWhatsAppClick}
+              aria-disabled={draft.items.length === 0}
+              className={`min-h-[46px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-all whitespace-nowrap ${
+                draft.items.length === 0
+                  ? "bg-slate-200 text-slate-400 pointer-events-none"
+                  : "bg-cmyk-magenta hover:bg-cmyk-magenta-hover text-white active:scale-[0.98]"
+              }`}
+              id="order-send-whatsapp-btn"
+            >
+              <Send className="w-4 h-4" />
+              <span>Kirim ke WhatsApp CS</span>
+            </a>
+          </div>
+        )}
       </div>
     </div>
   );

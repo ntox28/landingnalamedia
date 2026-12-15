@@ -15,6 +15,7 @@ import type {
   OnlineOrderPricingCategory,
   OnlineOrderProduct,
   OnlineOrderProfile,
+  OrderAuthSession,
   ProductOrderConfig,
 } from "../types";
 
@@ -24,6 +25,7 @@ import type {
  * maupun memanggil `localStorage.clear()`.
  */
 export const ORDER_STORAGE_KEYS = {
+  SESSION: "nalamedia_order_session_v1",
   PROFILE: "nalamedia_order_profile_v1",
   DRAFT: "nalamedia_order_draft_v1",
   HISTORY: "nalamedia_order_history_v1",
@@ -37,6 +39,11 @@ export const DEFAULT_ORDER_PROFILE: OnlineOrderProfile = {
   whatsappNumber: "",
   defaultDesignLink: "",
   updatedAt: "",
+  email: "",
+  avatarUrl: "",
+  googleSub: "",
+  savedAddress: "",
+  defaultUnit: "cm",
 };
 
 export const DEFAULT_ORDER_DRAFT: OnlineOrderDraft = {
@@ -88,8 +95,85 @@ function safeRemoveStorage(key: string): void {
   }
 }
 
+function resolveAccountScopedKey(baseKey: string, accountId?: string): string {
+  const cleanId = (accountId || "").trim();
+  if (!cleanId || cleanId === "guest") {
+    return baseKey;
+  }
+  const safeSuffix = cleanId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+  return safeSuffix ? `${baseKey}_${safeSuffix}` : baseKey;
+}
+
+export function loadOrderAuthSession(): OrderAuthSession | null {
+  const raw = safeReadStorage(ORDER_STORAGE_KEYS.SESSION);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<OrderAuthSession>;
+    if (!parsed || typeof parsed !== "object") return null;
+    if (parsed.mode !== "google" && parsed.mode !== "guest") return null;
+    const accountId =
+      typeof parsed.accountId === "string" && parsed.accountId.trim()
+        ? parsed.accountId.trim().slice(0, 80)
+        : "guest";
+    return {
+      mode: parsed.mode,
+      accountId: parsed.mode === "guest" ? "guest" : accountId,
+      googleSub:
+        typeof parsed.googleSub === "string"
+          ? parsed.googleSub.slice(0, 120)
+          : undefined,
+      email:
+        typeof parsed.email === "string" ? parsed.email.slice(0, 160) : undefined,
+      name:
+        typeof parsed.name === "string" ? parsed.name.slice(0, 120) : undefined,
+      avatarUrl: sanitizeHttpUrl(
+        typeof parsed.avatarUrl === "string" ? parsed.avatarUrl : "",
+        ""
+      ),
+      loggedInAt:
+        typeof parsed.loggedInAt === "string"
+          ? parsed.loggedInAt
+          : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveOrderAuthSession(session: OrderAuthSession): boolean {
+  const clean: OrderAuthSession = {
+    mode: session.mode === "google" ? "google" : "guest",
+    accountId:
+      session.mode === "google" && session.accountId.trim()
+        ? session.accountId.trim().slice(0, 80)
+        : "guest",
+    googleSub: session.googleSub?.slice(0, 120),
+    email: session.email?.trim().slice(0, 160),
+    name: session.name?.trim().slice(0, 120),
+    avatarUrl: sanitizeHttpUrl(session.avatarUrl || "", ""),
+    loggedInAt: session.loggedInAt || new Date().toISOString(),
+  };
+  return safeWriteStorage(ORDER_STORAGE_KEYS.SESSION, JSON.stringify(clean));
+}
+
+export function clearOrderAuthSession(): void {
+  safeRemoveStorage(ORDER_STORAGE_KEYS.SESSION);
+}
+
+const ALLOWED_DESIGN_LINK_HOSTS = new Set<string>([
+  "drive.google.com",
+  "docs.google.com",
+  "canva.com",
+  "www.canva.com",
+  "canva.link",
+  "www.canva.link",
+]);
+
 /**
- * Validasi tautan desain opsional (hanya izinkan http:// atau https://).
+ * Validasi ketat tautan desain opsional:
+ * - Boleh dikosongkan (file dikirim via chat WhatsApp CS)
+ * - Wajib HTTPS tanpa kredensial terselubung (`@`), port non-standar, atau backslash
+ * - Terkunci khusus pada domain resmi Google Drive & Canva untuk mencegah phishing/spam
  */
 export function validateOptionalDesignLink(raw: string): {
   sanitized: string;
@@ -99,15 +183,54 @@ export function validateOptionalDesignLink(raw: string): {
   if (!trimmed) {
     return { sanitized: "", isValid: true };
   }
-  const safe = sanitizeHttpUrl(trimmed, "");
-  if (!safe || safe.startsWith("/")) {
+
+  if (
+    trimmed.length > 500 ||
+    /[\s\\<>"'`]/.test(trimmed) ||
+    !/^https:\/\//i.test(trimmed)
+  ) {
     return { sanitized: "", isValid: false };
   }
-  return { sanitized: safe, isValid: true };
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") {
+      return { sanitized: "", isValid: false };
+    }
+    if (parsed.username || parsed.password || parsed.port) {
+      return { sanitized: "", isValid: false };
+    }
+
+    const hostname = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+    if (!ALLOWED_DESIGN_LINK_HOSTS.has(hostname)) {
+      return { sanitized: "", isValid: false };
+    }
+
+    // Tolak path open-redirect Google (`/url?...`)
+    if (
+      (hostname === "drive.google.com" || hostname === "docs.google.com") &&
+      parsed.pathname.toLowerCase().startsWith("/url")
+    ) {
+      return { sanitized: "", isValid: false };
+    }
+
+    // Pastikan link canva.link memiliki slug desain (bukan domain kosong)
+    if (
+      (hostname === "canva.link" || hostname === "www.canva.link") &&
+      parsed.pathname.replace(/\//g, "").length === 0
+    ) {
+      return { sanitized: "", isValid: false };
+    }
+
+    return { sanitized: parsed.toString(), isValid: true };
+  } catch {
+    return { sanitized: "", isValid: false };
+  }
 }
 
-export function loadOrderProfile(): OnlineOrderProfile {
-  const raw = safeReadStorage(ORDER_STORAGE_KEYS.PROFILE);
+export function loadOrderProfile(accountId?: string): OnlineOrderProfile {
+  const key = resolveAccountScopedKey(ORDER_STORAGE_KEYS.PROFILE, accountId);
+  const raw = safeReadStorage(key);
   if (!raw) return { ...DEFAULT_ORDER_PROFILE };
   try {
     const parsed = JSON.parse(raw) as Partial<OnlineOrderProfile>;
@@ -131,21 +254,45 @@ export function loadOrderProfile(): OnlineOrderProfile {
       defaultDesignLink: linkCheck.isValid ? linkCheck.sanitized : "",
       updatedAt:
         typeof parsed.updatedAt === "string" ? parsed.updatedAt : "",
+      email:
+        typeof parsed.email === "string" ? parsed.email.slice(0, 160) : "",
+      avatarUrl: sanitizeHttpUrl(
+        typeof parsed.avatarUrl === "string" ? parsed.avatarUrl : "",
+        ""
+      ),
+      googleSub:
+        typeof parsed.googleSub === "string"
+          ? parsed.googleSub.slice(0, 120)
+          : "",
+      savedAddress:
+        typeof parsed.savedAddress === "string"
+          ? parsed.savedAddress.slice(0, 300)
+          : "",
+      defaultUnit: parsed.defaultUnit === "m" ? "m" : "cm",
     };
   } catch {
     return { ...DEFAULT_ORDER_PROFILE };
   }
 }
 
-export function saveOrderProfile(profile: OnlineOrderProfile): boolean {
+export function saveOrderProfile(
+  profile: OnlineOrderProfile,
+  accountId?: string
+): boolean {
+  const key = resolveAccountScopedKey(ORDER_STORAGE_KEYS.PROFILE, accountId);
   const linkCheck = validateOptionalDesignLink(profile.defaultDesignLink);
   const clean: OnlineOrderProfile = {
     customerName: profile.customerName.trim().slice(0, 100),
     whatsappNumber: profile.whatsappNumber.trim().slice(0, 30),
     defaultDesignLink: linkCheck.isValid ? linkCheck.sanitized : "",
     updatedAt: new Date().toISOString(),
+    email: (profile.email || "").trim().slice(0, 160),
+    avatarUrl: sanitizeHttpUrl(profile.avatarUrl || "", ""),
+    googleSub: (profile.googleSub || "").trim().slice(0, 120),
+    savedAddress: (profile.savedAddress || "").trim().slice(0, 300),
+    defaultUnit: profile.defaultUnit === "m" ? "m" : "cm",
   };
-  return safeWriteStorage(ORDER_STORAGE_KEYS.PROFILE, JSON.stringify(clean));
+  return safeWriteStorage(key, JSON.stringify(clean));
 }
 
 function sanitizeDraftItem(raw: unknown): OnlineOrderDraftItem | null {
@@ -213,8 +360,9 @@ function sanitizeDraftItem(raw: unknown): OnlineOrderDraftItem | null {
   };
 }
 
-export function loadOrderDraft(): OnlineOrderDraft {
-  const raw = safeReadStorage(ORDER_STORAGE_KEYS.DRAFT);
+export function loadOrderDraft(accountId?: string): OnlineOrderDraft {
+  const key = resolveAccountScopedKey(ORDER_STORAGE_KEYS.DRAFT, accountId);
+  const raw = safeReadStorage(key);
   if (!raw) return { ...DEFAULT_ORDER_DRAFT };
   try {
     const parsed = JSON.parse(raw) as Partial<OnlineOrderDraft>;
@@ -249,16 +397,21 @@ export function loadOrderDraft(): OnlineOrderDraft {
   }
 }
 
-export function saveOrderDraft(draft: OnlineOrderDraft): boolean {
+export function saveOrderDraft(
+  draft: OnlineOrderDraft,
+  accountId?: string
+): boolean {
+  const key = resolveAccountScopedKey(ORDER_STORAGE_KEYS.DRAFT, accountId);
   const clean: OnlineOrderDraft = {
     ...draft,
     updatedAt: new Date().toISOString(),
   };
-  return safeWriteStorage(ORDER_STORAGE_KEYS.DRAFT, JSON.stringify(clean));
+  return safeWriteStorage(key, JSON.stringify(clean));
 }
 
-export function loadOrderHistory(): OnlineOrderHistoryEntry[] {
-  const raw = safeReadStorage(ORDER_STORAGE_KEYS.HISTORY);
+export function loadOrderHistory(accountId?: string): OnlineOrderHistoryEntry[] {
+  const key = resolveAccountScopedKey(ORDER_STORAGE_KEYS.HISTORY, accountId);
+  const raw = safeReadStorage(key);
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
@@ -319,37 +472,42 @@ export function loadOrderHistory(): OnlineOrderHistoryEntry[] {
 }
 
 export function appendOrderHistory(
-  entry: OnlineOrderHistoryEntry
+  entry: OnlineOrderHistoryEntry,
+  accountId?: string
 ): OnlineOrderHistoryEntry[] {
-  const existing = loadOrderHistory().filter(
+  const key = resolveAccountScopedKey(ORDER_STORAGE_KEYS.HISTORY, accountId);
+  const existing = loadOrderHistory(accountId).filter(
     (item) => item.localOrderRef !== entry.localOrderRef
   );
   const next = [entry, ...existing].slice(0, MAX_ORDER_HISTORY_ITEMS);
-  safeWriteStorage(ORDER_STORAGE_KEYS.HISTORY, JSON.stringify(next));
+  safeWriteStorage(key, JSON.stringify(next));
   return next;
 }
 
 export function removeOrderHistoryEntry(
-  localOrderRef: string
+  localOrderRef: string,
+  accountId?: string
 ): OnlineOrderHistoryEntry[] {
-  const next = loadOrderHistory().filter(
+  const key = resolveAccountScopedKey(ORDER_STORAGE_KEYS.HISTORY, accountId);
+  const next = loadOrderHistory(accountId).filter(
     (item) => item.localOrderRef !== localOrderRef
   );
-  safeWriteStorage(ORDER_STORAGE_KEYS.HISTORY, JSON.stringify(next));
+  safeWriteStorage(key, JSON.stringify(next));
   return next;
 }
 
-export function clearOrderHistoryOnly(): void {
-  safeRemoveStorage(ORDER_STORAGE_KEYS.HISTORY);
+export function clearOrderHistoryOnly(accountId?: string): void {
+  const key = resolveAccountScopedKey(ORDER_STORAGE_KEYS.HISTORY, accountId);
+  safeRemoveStorage(key);
 }
 
 /**
- * Menghapus HANYA 3 kunci khusus `nalamedia_order_*` — tidak pernah menyentuh sesi Supabase (`sb-*`).
+ * Menghapus HANYA 3 kunci khusus `nalamedia_order_*` untuk akun terkait — tidak pernah menyentuh sesi Supabase (`sb-*`).
  */
-export function clearAllOnlineOrderLocalData(): void {
-  safeRemoveStorage(ORDER_STORAGE_KEYS.PROFILE);
-  safeRemoveStorage(ORDER_STORAGE_KEYS.DRAFT);
-  safeRemoveStorage(ORDER_STORAGE_KEYS.HISTORY);
+export function clearAllOnlineOrderLocalData(accountId?: string): void {
+  safeRemoveStorage(resolveAccountScopedKey(ORDER_STORAGE_KEYS.PROFILE, accountId));
+  safeRemoveStorage(resolveAccountScopedKey(ORDER_STORAGE_KEYS.DRAFT, accountId));
+  safeRemoveStorage(resolveAccountScopedKey(ORDER_STORAGE_KEYS.HISTORY, accountId));
 }
 
 export function generateClientId(prefix = "id"): string {
