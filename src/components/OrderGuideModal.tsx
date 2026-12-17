@@ -4,11 +4,13 @@ import LucideIcon from "./LucideIcon";
 interface OrderGuideModalProps {
   isOpen: boolean;
   onClose: () => void;
+  isTenantLockedMode?: boolean;
 }
 
 export default function OrderGuideModal({
   isOpen,
   onClose,
+  isTenantLockedMode = false,
 }: OrderGuideModalProps) {
   useEffect(() => {
     if (!isOpen) return;
@@ -69,7 +71,11 @@ export default function OrderGuideModal({
             <svg
               viewBox="0 0 920 756"
               role="img"
-              aria-label="Ilustrasi panduan membaca nota Nala Media untuk mengisi Kode atau Nama Toko, Nomor Nota INV-27722, dan 4 digit terakhir nomor HP 7890 ke dalam formulir Cek Status Order"
+              aria-label={
+                isTenantLockedMode
+                  ? "Ilustrasi panduan membaca nota Nala Media untuk mengisi Nomor Nota INV-27722 dan 4 digit terakhir nomor HP 7890 ke dalam formulir Cek Status Order"
+                  : "Ilustrasi panduan membaca nota Nala Media untuk mengisi Kode atau Nama Toko, Nomor Nota INV-27722, dan 4 digit terakhir nomor HP 7890 ke dalam formulir Cek Status Order"
+              }
               className="w-full min-w-[680px] h-auto block select-none"
             >
               <defs>
@@ -132,7 +138,9 @@ export default function OrderGuideModal({
                 fontSize="12"
                 fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
               >
-                Perhatikan 3 bagian yang ditandai pada struk berikut untuk melacak progres pesanan Anda.
+                {isTenantLockedMode
+                  ? "Perhatikan 2 bagian yang ditandai pada struk berikut untuk melacak progres pesanan Anda."
+                  : "Perhatikan 3 bagian yang ditandai pada struk berikut untuk melacak progres pesanan Anda."}
               </text>
 
               {/* ================= LEFT: CLEAN RECEIPT / INVOICE ================= */}
@@ -153,17 +161,19 @@ export default function OrderGuideModal({
               <rect x="33" y="77" width="468" height="5" rx="2" fill="#0F172A" />
 
               {/* 1. KOP STRUK */}
-              <rect
-                x="156"
-                y="93"
-                width="222"
-                height="28"
-                rx="6"
-                fill="#F0FDFA"
-                stroke="#0D9488"
-                strokeWidth="1.2"
-                strokeDasharray="4 3"
-              />
+              {!isTenantLockedMode && (
+                <rect
+                  x="156"
+                  y="93"
+                  width="222"
+                  height="28"
+                  rx="6"
+                  fill="#F0FDFA"
+                  stroke="#0D9488"
+                  strokeWidth="1.2"
+                  strokeDasharray="4 3"
+                />
+              )}
               <text
                 x="267"
                 y="113"
@@ -560,18 +570,22 @@ export default function OrderGuideModal({
                 Terima Kasih.
               </text>
 
-              {/* ================= 3 THIN TEAL CALLOUT ARROWS ================= */}
-              {/* Arrow 1: from "NALA MEDIA" -> Callout 1 */}
-              <circle cx="381" cy="107" r="3" fill="#0D9488" />
-              <path
-                d="M 384 107 H 548"
-                fill="none"
-                stroke="#0D9488"
-                strokeWidth="1.6"
-                markerEnd="url(#teal-arrow)"
-              />
+              {/* ================= CALLOUT ARROWS ================= */}
+              {/* Arrow 1: from "NALA MEDIA" -> Callout 1 (only in all_tenants mode) */}
+              {!isTenantLockedMode && (
+                <>
+                  <circle cx="381" cy="107" r="3" fill="#0D9488" />
+                  <path
+                    d="M 384 107 H 548"
+                    fill="none"
+                    stroke="#0D9488"
+                    strokeWidth="1.6"
+                    markerEnd="url(#teal-arrow)"
+                  />
+                </>
+              )}
 
-              {/* Arrow 2: from "No. Nota : INV-27722" -> Callout 2 */}
+              {/* Arrow: from "No. Nota : INV-27722" -> Callout */}
               <circle cx="267" cy="209" r="3" fill="#0D9488" />
               <path
                 d="M 270 209 H 548"
@@ -581,7 +595,7 @@ export default function OrderGuideModal({
                 markerEnd="url(#teal-arrow)"
               />
 
-              {/* Arrow 3: from "Pelanggan : 0812-3456-[7890]" -> Callout 3 */}
+              {/* Arrow: from "Pelanggan : 0812-3456-[7890]" -> Callout */}
               <circle cx="270" cy="273" r="3" fill="#0D9488" />
               <path
                 d="M 273 273 H 516 Q 524 273 524 281 V 326 Q 524 334 532 334 H 548"
@@ -591,61 +605,109 @@ export default function OrderGuideModal({
                 markerEnd="url(#teal-arrow)"
               />
 
-              {/* ================= RIGHT: 3 CALLOUT EXPLANATION CARDS ================= */}
-              {/* Callout 1 */}
-              <rect
-                x="556"
-                y="76"
-                width="332"
-                height="88"
-                rx="10"
-                fill="#F8FAFC"
-                stroke="#CBD5E1"
-                strokeWidth="1"
-              />
-              <rect x="570" y="90" width="22" height="22" rx="6" fill="#0D9488" />
-              <text
-                x="581"
-                y="105"
-                textAnchor="middle"
-                fill="#FFFFFF"
-                fontSize="11.5"
-                fontWeight="800"
-                fontFamily="'JetBrains Mono', ui-monospace, monospace"
-              >
-                1
-              </text>
-              <text
-                x="600"
-                y="106"
-                fill="#0F172A"
-                fontSize="13"
-                fontWeight="800"
-                fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
-              >
-                1. Kode / Nama Toko
-              </text>
-              <text
-                x="570"
-                y="128"
-                fill="#475569"
-                fontSize="11"
-                fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
-              >
-                Lihat nama toko pada bagian atas kop nota.
-              </text>
-              <text
-                x="570"
-                y="146"
-                fill="#0F172A"
-                fontSize="11"
-                fontWeight="600"
-                fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
-              >
-                Ketik: Nala Media (atau slug: nala-media)
-              </text>
+              {/* ================= RIGHT: CALLOUT EXPLANATION CARDS ================= */}
+              {/* Callout 1 (Store Name — only in all_tenants mode) */}
+              {!isTenantLockedMode && (
+                <>
+                  <rect
+                    x="556"
+                    y="76"
+                    width="332"
+                    height="88"
+                    rx="10"
+                    fill="#F8FAFC"
+                    stroke="#CBD5E1"
+                    strokeWidth="1"
+                  />
+                  <rect x="570" y="90" width="22" height="22" rx="6" fill="#0D9488" />
+                  <text
+                    x="581"
+                    y="105"
+                    textAnchor="middle"
+                    fill="#FFFFFF"
+                    fontSize="11.5"
+                    fontWeight="800"
+                    fontFamily="'JetBrains Mono', ui-monospace, monospace"
+                  >
+                    1
+                  </text>
+                  <text
+                    x="600"
+                    y="106"
+                    fill="#0F172A"
+                    fontSize="13"
+                    fontWeight="800"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    1. Kode / Nama Toko
+                  </text>
+                  <text
+                    x="570"
+                    y="128"
+                    fill="#475569"
+                    fontSize="11"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    Lihat nama toko pada bagian atas kop nota.
+                  </text>
+                  <text
+                    x="570"
+                    y="146"
+                    fill="#0F172A"
+                    fontSize="11"
+                    fontWeight="600"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    Ketik: Nala Media (atau slug: nala-media)
+                  </text>
+                </>
+              )}
 
-              {/* Callout 2 */}
+              {/* Callout Info Banner (Tenant Locked Mode) */}
+              {isTenantLockedMode && (
+                <>
+                  <rect
+                    x="556"
+                    y="76"
+                    width="332"
+                    height="88"
+                    rx="10"
+                    fill="#F0FDFA"
+                    stroke="#99F6E4"
+                    strokeWidth="1"
+                  />
+                  <text
+                    x="574"
+                    y="104"
+                    fill="#0F766E"
+                    fontSize="12"
+                    fontWeight="800"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    Pelacakan Khusus Nala Media
+                  </text>
+                  <text
+                    x="574"
+                    y="126"
+                    fill="#334155"
+                    fontSize="11"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    Anda tidak perlu mengetik nama toko. Cukup
+                  </text>
+                  <text
+                    x="574"
+                    y="143"
+                    fill="#334155"
+                    fontSize="11"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    isi Nomor Nota dan 4 digit terakhir No. HP.
+                  </text>
+                </>
+              )}
+
+              {/* Callout: Nomor Nota / Invoice */}
               <rect
                 x="556"
                 y="176"
@@ -666,7 +728,7 @@ export default function OrderGuideModal({
                 fontWeight="800"
                 fontFamily="'JetBrains Mono', ui-monospace, monospace"
               >
-                2
+                {isTenantLockedMode ? "1" : "2"}
               </text>
               <text
                 x="600"
@@ -676,7 +738,7 @@ export default function OrderGuideModal({
                 fontWeight="800"
                 fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
               >
-                2. Nomor Nota / Invoice
+                {isTenantLockedMode ? "1. Nomor Nota / Invoice" : "2. Nomor Nota / Invoice"}
               </text>
               <text
                 x="570"
@@ -698,7 +760,7 @@ export default function OrderGuideModal({
                 Contoh: INV-27722
               </text>
 
-              {/* Callout 3 */}
+              {/* Callout: 4 Digit Terakhir No. HP */}
               <rect
                 x="556"
                 y="276"
@@ -719,7 +781,7 @@ export default function OrderGuideModal({
                 fontWeight="800"
                 fontFamily="'JetBrains Mono', ui-monospace, monospace"
               >
-                3
+                {isTenantLockedMode ? "2" : "3"}
               </text>
               <text
                 x="600"
@@ -729,7 +791,9 @@ export default function OrderGuideModal({
                 fontWeight="800"
                 fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
               >
-                3. 4 Digit Terakhir No. HP
+                {isTenantLockedMode
+                  ? "2. 4 Digit Terakhir No. HP"
+                  : "3. 4 Digit Terakhir No. HP"}
               </text>
               <text
                 x="570"
@@ -859,169 +923,296 @@ export default function OrderGuideModal({
                 strokeWidth="1.2"
               />
 
-              {/* Field 1 Simulation */}
-              <text
-                x="52"
-                y="642"
-                fill="#0D9488"
-                fontSize="11"
-                fontWeight="700"
-                fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
-              >
-                1. Kode / Nama Toko
-              </text>
-              <rect
-                x="52"
-                y="651"
-                width="218"
-                height="40"
-                rx="8"
-                fill="#FFFFFF"
-                stroke="#0D9488"
-                strokeWidth="1.5"
-              />
-              <text
-                x="66"
-                y="676"
-                fill="#0F172A"
-                fontSize="13"
-                fontWeight="700"
-                fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
-              >
-                NALA MEDIA
-              </text>
-              <text
-                x="52"
-                y="709"
-                fill="#64748B"
-                fontSize="10"
-                fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
-              >
-                Bisa juga diisi slug: nala-media
-              </text>
+              {isTenantLockedMode ? (
+                <>
+                  {/* 2-Field Simulation (Tenant Locked Mode) */}
+                  <text
+                    x="52"
+                    y="642"
+                    fill="#0D9488"
+                    fontSize="11"
+                    fontWeight="700"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    1. Nomor Nota / Invoice
+                  </text>
+                  <rect
+                    x="52"
+                    y="651"
+                    width="320"
+                    height="40"
+                    rx="8"
+                    fill="#FFFFFF"
+                    stroke="#0D9488"
+                    strokeWidth="1.5"
+                  />
+                  <text
+                    x="68"
+                    y="676"
+                    fill="#0F172A"
+                    fontSize="13"
+                    fontWeight="700"
+                    fontFamily="'JetBrains Mono', ui-monospace, monospace"
+                  >
+                    INV-27722
+                  </text>
+                  <text
+                    x="52"
+                    y="709"
+                    fill="#64748B"
+                    fontSize="10"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    Disalin dari baris No. Nota pada struk Anda
+                  </text>
 
-              {/* Field 2 Simulation */}
-              <text
-                x="286"
-                y="642"
-                fill="#0D9488"
-                fontSize="11"
-                fontWeight="700"
-                fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
-              >
-                2. Nomor Nota / Invoice
-              </text>
-              <rect
-                x="286"
-                y="651"
-                width="218"
-                height="40"
-                rx="8"
-                fill="#FFFFFF"
-                stroke="#0D9488"
-                strokeWidth="1.5"
-              />
-              <text
-                x="300"
-                y="676"
-                fill="#0F172A"
-                fontSize="13"
-                fontWeight="700"
-                fontFamily="'JetBrains Mono', ui-monospace, monospace"
-              >
-                INV-27722
-              </text>
-              <text
-                x="286"
-                y="709"
-                fill="#64748B"
-                fontSize="10"
-                fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
-              >
-                Disalin dari baris No. Nota
-              </text>
+                  <text
+                    x="392"
+                    y="642"
+                    fill="#E20074"
+                    fontSize="11"
+                    fontWeight="700"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    2. 4 Digit Terakhir No. HP
+                  </text>
+                  <rect
+                    x="392"
+                    y="651"
+                    width="280"
+                    height="40"
+                    rx="8"
+                    fill="#FFFFFF"
+                    stroke="#E20074"
+                    strokeWidth="1.8"
+                  />
+                  <text
+                    x="408"
+                    y="676"
+                    fill="#94A3B8"
+                    fontSize="12"
+                    letterSpacing="2"
+                    fontFamily="'JetBrains Mono', ui-monospace, monospace"
+                  >
+                    ••••
+                  </text>
+                  <text
+                    x="458"
+                    y="676"
+                    fill="#E20074"
+                    fontSize="14"
+                    fontWeight="800"
+                    letterSpacing="3"
+                    fontFamily="'JetBrains Mono', ui-monospace, monospace"
+                  >
+                    7890
+                  </text>
+                  <text
+                    x="392"
+                    y="709"
+                    fill="#64748B"
+                    fontSize="10"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    4 angka akhir dari 0812-3456-7890
+                  </text>
 
-              {/* Field 3 Simulation */}
-              <text
-                x="520"
-                y="642"
-                fill="#E20074"
-                fontSize="11"
-                fontWeight="700"
-                fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
-              >
-                3. 4 Digit Terakhir No. HP
-              </text>
-              <rect
-                x="520"
-                y="651"
-                width="190"
-                height="40"
-                rx="8"
-                fill="#FFFFFF"
-                stroke="#E20074"
-                strokeWidth="1.8"
-              />
-              <text
-                x="534"
-                y="676"
-                fill="#94A3B8"
-                fontSize="12"
-                letterSpacing="2"
-                fontFamily="'JetBrains Mono', ui-monospace, monospace"
-              >
-                ••••
-              </text>
-              <text
-                x="584"
-                y="676"
-                fill="#E20074"
-                fontSize="14"
-                fontWeight="800"
-                letterSpacing="3"
-                fontFamily="'JetBrains Mono', ui-monospace, monospace"
-              >
-                7890
-              </text>
-              <text
-                x="520"
-                y="709"
-                fill="#64748B"
-                fontSize="10"
-                fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
-              >
-                4 angka akhir dari 0812-3456-7890
-              </text>
+                  <rect
+                    x="692"
+                    y="651"
+                    width="178"
+                    height="40"
+                    rx="8"
+                    fill="#0F172A"
+                  />
+                  <text
+                    x="781"
+                    y="676"
+                    textAnchor="middle"
+                    fill="#FFFFFF"
+                    fontSize="12"
+                    fontWeight="700"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    Lacak Status
+                  </text>
+                  <text
+                    x="692"
+                    y="709"
+                    fill="#64748B"
+                    fontSize="10"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    Lalu klik tombol ini
+                  </text>
+                </>
+              ) : (
+                <>
+                  {/* Field 1 Simulation */}
+                  <text
+                    x="52"
+                    y="642"
+                    fill="#0D9488"
+                    fontSize="11"
+                    fontWeight="700"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    1. Kode / Nama Toko
+                  </text>
+                  <rect
+                    x="52"
+                    y="651"
+                    width="218"
+                    height="40"
+                    rx="8"
+                    fill="#FFFFFF"
+                    stroke="#0D9488"
+                    strokeWidth="1.5"
+                  />
+                  <text
+                    x="66"
+                    y="676"
+                    fill="#0F172A"
+                    fontSize="13"
+                    fontWeight="700"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    NALA MEDIA
+                  </text>
+                  <text
+                    x="52"
+                    y="709"
+                    fill="#64748B"
+                    fontSize="10"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    Bisa juga diisi slug: nala-media
+                  </text>
 
-              {/* Action Button Simulation */}
-              <rect
-                x="726"
-                y="651"
-                width="144"
-                height="40"
-                rx="8"
-                fill="#0F172A"
-              />
-              <text
-                x="798"
-                y="676"
-                textAnchor="middle"
-                fill="#FFFFFF"
-                fontSize="12"
-                fontWeight="700"
-                fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
-              >
-                Lacak Status
-              </text>
-              <text
-                x="726"
-                y="709"
-                fill="#64748B"
-                fontSize="10"
-                fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
-              >
-                Lalu klik tombol ini
-              </text>
+                  {/* Field 2 Simulation */}
+                  <text
+                    x="286"
+                    y="642"
+                    fill="#0D9488"
+                    fontSize="11"
+                    fontWeight="700"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    2. Nomor Nota / Invoice
+                  </text>
+                  <rect
+                    x="286"
+                    y="651"
+                    width="218"
+                    height="40"
+                    rx="8"
+                    fill="#FFFFFF"
+                    stroke="#0D9488"
+                    strokeWidth="1.5"
+                  />
+                  <text
+                    x="300"
+                    y="676"
+                    fill="#0F172A"
+                    fontSize="13"
+                    fontWeight="700"
+                    fontFamily="'JetBrains Mono', ui-monospace, monospace"
+                  >
+                    INV-27722
+                  </text>
+                  <text
+                    x="286"
+                    y="709"
+                    fill="#64748B"
+                    fontSize="10"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    Disalin dari baris No. Nota
+                  </text>
+
+                  {/* Field 3 Simulation */}
+                  <text
+                    x="520"
+                    y="642"
+                    fill="#E20074"
+                    fontSize="11"
+                    fontWeight="700"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    3. 4 Digit Terakhir No. HP
+                  </text>
+                  <rect
+                    x="520"
+                    y="651"
+                    width="190"
+                    height="40"
+                    rx="8"
+                    fill="#FFFFFF"
+                    stroke="#E20074"
+                    strokeWidth="1.8"
+                  />
+                  <text
+                    x="534"
+                    y="676"
+                    fill="#94A3B8"
+                    fontSize="12"
+                    letterSpacing="2"
+                    fontFamily="'JetBrains Mono', ui-monospace, monospace"
+                  >
+                    ••••
+                  </text>
+                  <text
+                    x="584"
+                    y="676"
+                    fill="#E20074"
+                    fontSize="14"
+                    fontWeight="800"
+                    letterSpacing="3"
+                    fontFamily="'JetBrains Mono', ui-monospace, monospace"
+                  >
+                    7890
+                  </text>
+                  <text
+                    x="520"
+                    y="709"
+                    fill="#64748B"
+                    fontSize="10"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    4 angka akhir dari 0812-3456-7890
+                  </text>
+
+                  {/* Action Button Simulation */}
+                  <rect
+                    x="726"
+                    y="651"
+                    width="144"
+                    height="40"
+                    rx="8"
+                    fill="#0F172A"
+                  />
+                  <text
+                    x="798"
+                    y="676"
+                    textAnchor="middle"
+                    fill="#FFFFFF"
+                    fontSize="12"
+                    fontWeight="700"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    Lacak Status
+                  </text>
+                  <text
+                    x="726"
+                    y="709"
+                    fill="#64748B"
+                    fontSize="10"
+                    fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+                  >
+                    Lalu klik tombol ini
+                  </text>
+                </>
+              )}
             </svg>
           </div>
           <p className="mt-2.5 text-center text-xs text-slate-500 sm:hidden">

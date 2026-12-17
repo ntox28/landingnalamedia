@@ -1,9 +1,18 @@
 import { useState, useEffect, type FormEvent } from "react";
-import { supabase } from "../../lib/supabase";
+import {
+  invalidateLatestOrderTickerCache,
+  supabase,
+} from "../../lib/supabase";
 import {
   DEFAULT_SITE_SETTINGS,
+  DEFAULT_TRACKING_TENANT_IDENTIFIER,
+  isSelfOrderRedirectUrl,
+  isUuidIdentifier,
   mergeSiteSettings,
   sanitizeHttpUrl,
+  sanitizeHttpsRedirectUrl,
+  sanitizeTrackingTenantIdentifier,
+  serializeHeroBadgeSubtitleMeta,
 } from "../../lib/cms";
 import type { LandingSiteSettings } from "../../types";
 import LucideIcon from "../LucideIcon";
@@ -88,9 +97,43 @@ export default function SiteSettingsTab({
       return;
     }
 
+    const trimmedOrderRedirect = form.order_redirect_url.trim();
+    const safeOrderRedirect = trimmedOrderRedirect
+      ? sanitizeHttpsRedirectUrl(trimmedOrderRedirect)
+      : "";
+    if (trimmedOrderRedirect && !safeOrderRedirect) {
+      setErrorMessage(
+        "URL Redirect /order tidak valid. Wajib menggunakan tautan situs aman https:// (contoh: https://store.nalamedia.com)."
+      );
+      return;
+    }
+    if (safeOrderRedirect && isSelfOrderRedirectUrl(safeOrderRedirect)) {
+      setErrorMessage(
+        "URL Redirect /order tidak boleh mengarah kembali ke halaman /order situs ini sendiri."
+      );
+      return;
+    }
+
+    const normalizedTrackingMode =
+      form.tracking_scope_mode === "all_tenants" ? "all_tenants" : "tenant_only";
+    const cleanTrackingTenant = sanitizeTrackingTenantIdentifier(
+      form.tracking_tenant_identifier
+    );
+
+    if (
+      normalizedTrackingMode === "tenant_only" &&
+      cleanTrackingTenant.length < 2
+    ) {
+      setErrorMessage(
+        "Mode 'Hanya Tenant Terpilih' wajib mengisi UUID Tenant atau public_slug/nama toko (minimal 2 karakter), atau ubah ke mode 'Semua Tenant (Global)'."
+      );
+      return;
+    }
+
     setSaving(true);
     try {
-      const payload: LandingSiteSettings = {
+      const cleanBadgeSubtitle = form.hero_badge_subtitle.trim();
+      const dbPayload = {
         id: "default",
         hero_eyebrow: form.hero_eyebrow.trim(),
         hero_title: form.hero_title.trim(),
@@ -98,7 +141,11 @@ export default function SiteSettingsTab({
         hero_tagline: form.hero_tagline.trim(),
         hero_image_url: trimmedHeroImg,
         hero_badge_title: form.hero_badge_title.trim(),
-        hero_badge_subtitle: form.hero_badge_subtitle.trim(),
+        hero_badge_subtitle: serializeHeroBadgeSubtitleMeta(cleanBadgeSubtitle, {
+          orderRedirectUrl: safeOrderRedirect,
+          trackingScopeMode: normalizedTrackingMode,
+          trackingTenantIdentifier: cleanTrackingTenant,
+        }),
         workshop_address: form.workshop_address.trim(),
         operating_hours: form.operating_hours.trim(),
         whatsapp_number: form.whatsapp_number.trim(),
@@ -108,13 +155,22 @@ export default function SiteSettingsTab({
 
       const { error } = await supabase
         .from("landing_site_settings")
-        .upsert(payload, { onConflict: "id" });
+        .upsert(dbPayload, { onConflict: "id" });
 
       if (error) {
         setErrorMessage(`Gagal menyimpan pengaturan: ${error.message}`);
       } else {
-        setForm(payload);
-        setSuccessMessage("Profil & Hero berhasil disimpan ke Supabase.");
+        setForm({
+          ...dbPayload,
+          hero_badge_subtitle: cleanBadgeSubtitle,
+          order_redirect_url: safeOrderRedirect,
+          tracking_scope_mode: normalizedTrackingMode,
+          tracking_tenant_identifier: cleanTrackingTenant,
+        });
+        invalidateLatestOrderTickerCache();
+        setSuccessMessage(
+          "Pengaturan Profil, Redirect /order, & Cakupan /cek-order berhasil disimpan ke Supabase."
+        );
         onContentMutated?.();
       }
     } catch {
@@ -391,6 +447,222 @@ export default function SiteSettingsTab({
               placeholder="https://maps.app.goo.gl/..."
               className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-cmyk-magenta focus:ring-1 focus:ring-cmyk-magenta"
             />
+          </div>
+        </div>
+      </section>
+
+      {/* Pengaturan Redirect Halaman /order */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <div className="pb-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display font-bold text-lg text-slate-900">
+              Redirect Halaman /order (Online Store)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Arahkan rute /order &amp; tombol Order Now ke situs online store aman (https://); kosongkan untuk otomatis kembali ke beranda (/).
+            </p>
+          </div>
+          <span
+            className={`text-[11px] font-mono font-semibold ${
+              sanitizeHttpsRedirectUrl(form.order_redirect_url) &&
+              !isSelfOrderRedirectUrl(form.order_redirect_url)
+                ? "text-emerald-700"
+                : "text-slate-400"
+            }`}
+          >
+            {sanitizeHttpsRedirectUrl(form.order_redirect_url) &&
+            !isSelfOrderRedirectUrl(form.order_redirect_url)
+              ? "Redirect Aktif"
+              : "Kosong → Beranda (/)"}
+          </span>
+        </div>
+
+        <div className="space-y-2">
+          <label
+            htmlFor="order_redirect_url"
+            className="block text-xs font-bold text-slate-700"
+          >
+            URL Tujuan Online Store (Wajib https://)
+          </label>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <input
+              id="order_redirect_url"
+              type="url"
+              value={form.order_redirect_url}
+              onChange={(e) =>
+                updateField("order_redirect_url", e.target.value)
+              }
+              placeholder="https://store.nalamedia.com"
+              className="flex-1 bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-cmyk-magenta focus:ring-1 focus:ring-cmyk-magenta"
+            />
+            {form.order_redirect_url.trim() && (
+              <div className="flex items-center gap-2 shrink-0">
+                {sanitizeHttpsRedirectUrl(form.order_redirect_url) &&
+                  !isSelfOrderRedirectUrl(form.order_redirect_url) && (
+                    <a
+                      href={sanitizeHttpsRedirectUrl(form.order_redirect_url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors whitespace-nowrap"
+                    >
+                      <LucideIcon name="ExternalLink" size={13} />
+                      <span>Uji Link</span>
+                    </a>
+                  )}
+                <button
+                  type="button"
+                  onClick={() => updateField("order_redirect_url", "")}
+                  className="inline-flex items-center justify-center gap-1 px-3 py-2.5 rounded-lg text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <LucideIcon name="X" size={13} />
+                  <span>Kosongkan</span>
+                </button>
+              </div>
+            )}
+          </div>
+          {form.order_redirect_url.trim() &&
+          (!sanitizeHttpsRedirectUrl(form.order_redirect_url) ||
+            isSelfOrderRedirectUrl(form.order_redirect_url)) ? (
+            <p className="text-[11px] font-medium text-rose-600">
+              Format harus berupa domain publik dengan awalan https:// dan tidak boleh mengarah balik ke /order situs ini.
+            </p>
+          ) : (
+            <p className="text-[11px] text-slate-400">
+              Contoh: https://store.nalamedia.com — kosongkan lalu simpan jika ingin /order kembali ke beranda (/).
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* Pengaturan Cakupan /cek-order & Live Board */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <div className="pb-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display font-bold text-lg text-slate-900">
+              Cakupan /cek-order &amp; Live Board
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Atur apakah halaman /cek-order &amp; Live Board beranda hanya menampilkan 1 tenant terpilih atau semua tenant aplikasi.
+            </p>
+          </div>
+          <span
+            className={`text-[11px] font-mono font-semibold ${
+              form.tracking_scope_mode === "tenant_only"
+                ? "text-emerald-700"
+                : "text-amber-700"
+            }`}
+          >
+            {form.tracking_scope_mode === "tenant_only"
+              ? "Khusus 1 Tenant"
+              : "Semua Tenant (Global)"}
+          </span>
+        </div>
+
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => updateField("tracking_scope_mode", "tenant_only")}
+              className={`flex items-start gap-2.5 p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                form.tracking_scope_mode === "tenant_only"
+                  ? "border-cmyk-magenta bg-rose-50/50 text-slate-900"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <LucideIcon
+                name="ShieldCheck"
+                size={16}
+                className={
+                  form.tracking_scope_mode === "tenant_only"
+                    ? "text-cmyk-magenta shrink-0 mt-0.5"
+                    : "text-slate-400 shrink-0 mt-0.5"
+                }
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-bold">
+                  Hanya Tenant Terpilih (Disarankan)
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                  Form /cek-order hanya minta No. Nota &amp; 4 digit HP; Live Board khusus tenant target.
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => updateField("tracking_scope_mode", "all_tenants")}
+              className={`flex items-start gap-2.5 p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                form.tracking_scope_mode === "all_tenants"
+                  ? "border-slate-900 bg-slate-50 text-slate-900"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <LucideIcon
+                name="Globe"
+                size={16}
+                className={
+                  form.tracking_scope_mode === "all_tenants"
+                    ? "text-slate-900 shrink-0 mt-0.5"
+                    : "text-slate-400 shrink-0 mt-0.5"
+                }
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-bold">Semua Tenant (Global)</div>
+                <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                  Aturan lama: pelanggan isi Kode/Nama Toko &amp; Live Board tampil lintas semua tenant aktif.
+                </p>
+              </div>
+            </button>
+          </div>
+
+          <div className="space-y-1.5 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="tracking_tenant_identifier"
+                className="block text-xs font-bold text-slate-700"
+              >
+                Identitas Tenant Target (UUID atau public_slug / Nama Toko)
+              </label>
+              {form.tracking_tenant_identifier.trim() && (
+                <span className="text-[11px] font-mono text-slate-500">
+                  {isUuidIdentifier(form.tracking_tenant_identifier)
+                    ? "Format: UUID Tenant"
+                    : "Format: Slug / Nama Toko"}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <input
+                id="tracking_tenant_identifier"
+                type="text"
+                maxLength={120}
+                value={form.tracking_tenant_identifier}
+                onChange={(e) =>
+                  updateField("tracking_tenant_identifier", e.target.value)
+                }
+                placeholder="Contoh: nala-media-digital-printing atau UUID tenant"
+                className="flex-1 bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:border-cmyk-magenta focus:ring-1 focus:ring-cmyk-magenta"
+              />
+              {form.tracking_tenant_identifier.trim() !==
+                DEFAULT_TRACKING_TENANT_IDENTIFIER && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateField(
+                      "tracking_tenant_identifier",
+                      DEFAULT_TRACKING_TENANT_IDENTIFIER
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <LucideIcon name="RotateCcw" size={13} />
+                  <span>Default Nala Media</span>
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Mendukung UUID dari tabel tenants maupun public_slug (mis. nala-media-digital-printing). Tidak mengganggu /cek-order di app.nalamedia.com.
+            </p>
           </div>
         </div>
       </section>

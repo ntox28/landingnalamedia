@@ -1,11 +1,14 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import type { AppRoute } from "./types";
 import {
   DEFAULT_SITE_SETTINGS,
   FALLBACK_ARTICLES,
   fetchPublicLandingData,
+  isSelfOrderRedirectUrl,
+  sanitizeHttpsRedirectUrl,
   type PublicLandingData,
 } from "./lib/cms";
+import { invalidateLatestOrderTickerCache } from "./lib/supabase";
 import Header from "./components/Header";
 import Hero from "./components/Hero";
 import Services from "./components/Services";
@@ -23,7 +26,7 @@ import SaasPage from "./components/SaasPage";
 import LegalPage from "./components/LegalPage";
 import OrderTrackingPage from "./components/OrderTrackingPage";
 import BriefBuilderModal from "./components/BriefBuilderModal";
-import OnlineOrderPage from "./components/order/OnlineOrderPage";
+import LucideIcon from "./components/LucideIcon";
 
 interface ParsedLocation {
   route: AppRoute;
@@ -142,32 +145,39 @@ export default function App() {
     latestArticles: FALLBACK_ARTICLES.slice(0, 3),
     articlesFromDatabase: false,
   });
+  const [landingDataLoaded, setLandingDataLoaded] = useState(false);
   const [briefModalOpen, setBriefModalOpen] = useState(false);
-  const [selectedOrderProductId, setSelectedOrderProductId] = useState<
-    string | null
-  >(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      return params.get("product")?.trim() || null;
-    } catch {
-      return null;
-    }
-  });
 
   const { route: currentRoute, tenantSlug, articleSlug } = locationState;
 
+  const safeOrderRedirectUrl = useMemo(() => {
+    const sanitized = sanitizeHttpsRedirectUrl(
+      landingData.settings.order_redirect_url
+    );
+    if (!sanitized || isSelfOrderRedirectUrl(sanitized)) {
+      return "";
+    }
+    return sanitized;
+  }, [landingData.settings.order_redirect_url]);
+
   const refreshLandingData = useCallback(() => {
+    invalidateLatestOrderTickerCache();
     fetchPublicLandingData().then((data) => {
       setLandingData(data);
+      setLandingDataLoaded(true);
     });
   }, []);
 
   useEffect(() => {
     let active = true;
-    fetchPublicLandingData().then((data) => {
-      if (!active) return;
-      setLandingData(data);
-    });
+    fetchPublicLandingData()
+      .then((data) => {
+        if (!active) return;
+        setLandingData(data);
+      })
+      .finally(() => {
+        if (active) setLandingDataLoaded(true);
+      });
     return () => {
       active = false;
     };
@@ -181,8 +191,49 @@ export default function App() {
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
 
+  useEffect(() => {
+    if (currentRoute !== "order" || !landingDataLoaded) return;
+
+    if (safeOrderRedirectUrl) {
+      try {
+        window.location.replace(safeOrderRedirectUrl);
+      } catch {
+        // Tautan cadangan manual tetap ditampilkan pada halaman transisi
+      }
+      return;
+    }
+
+    // Jika tautan redirect /order kosong atau tidak valid, kembalikan ke beranda (/)
+    if (window.location.pathname !== "/" || window.location.search) {
+      window.history.replaceState({}, "", "/");
+    }
+    setLocationState({
+      route: "home",
+      tenantSlug: null,
+      articleSlug: null,
+    });
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [currentRoute, landingDataLoaded, safeOrderRedirectUrl]);
+
   const handleNavigate = useCallback(
     (route: AppRoute, hash?: string, nextSlug?: string | null) => {
+      if (route === "order" && landingDataLoaded) {
+        if (safeOrderRedirectUrl) {
+          window.location.assign(safeOrderRedirectUrl);
+          return;
+        }
+        if (`${window.location.pathname}${window.location.hash}` !== "/") {
+          window.history.pushState({}, "", "/");
+        }
+        setLocationState({
+          route: "home",
+          tenantSlug: null,
+          articleSlug: null,
+        });
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
       const resolvedTenantSlug = route === "track" ? nextSlug ?? null : null;
       const resolvedArticleSlug =
         route === "article-detail" ? nextSlug ?? null : null;
@@ -213,15 +264,7 @@ export default function App() {
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     },
-    []
-  );
-
-  const handleSelectProductForOrder = useCallback(
-    (productId: string) => {
-      setSelectedOrderProductId(productId);
-      handleNavigate("order");
-    },
-    [handleNavigate]
+    [landingDataLoaded, safeOrderRedirectUrl]
   );
 
   if (currentRoute === "dashboard") {
@@ -258,7 +301,6 @@ export default function App() {
               portfolioItems={landingData.portfolioItems}
               whatsappNumber={landingData.settings.whatsapp_number}
               onOpenBriefBuilder={() => setBriefModalOpen(true)}
-              onSelectProductForOrder={handleSelectProductForOrder}
             />
             <WhyChooseUs whatsappNumber={landingData.settings.whatsapp_number} />
             <HowToOrder whatsappNumber={landingData.settings.whatsapp_number} />
@@ -272,14 +314,51 @@ export default function App() {
         )}
 
         {currentRoute === "order" && (
-          <OnlineOrderPage
-            products={landingData.products}
-            siteSettings={landingData.settings}
-            initialProductId={selectedOrderProductId}
-            onInitialProductHandled={() => setSelectedOrderProductId(null)}
-            onNavigate={handleNavigate}
-            onOpenBriefBuilder={() => setBriefModalOpen(true)}
-          />
+          <section className="min-h-[65vh] pt-32 pb-16 px-4 flex items-center justify-center bg-slate-50">
+            <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-7 text-center space-y-4 shadow-sm">
+              <div className="w-12 h-12 rounded-xl bg-rose-50 text-cmyk-magenta flex items-center justify-center mx-auto">
+                <LucideIcon name="Loader2" size={24} className="animate-spin" />
+              </div>
+              {!landingDataLoaded ? (
+                <div className="space-y-1">
+                  <h1 className="font-display font-bold text-lg text-slate-900">
+                    Memuat Halaman Order
+                  </h1>
+                  <p className="text-xs text-slate-500">
+                    Sedang memeriksa tautan Online Store Nala Media...
+                  </p>
+                </div>
+              ) : safeOrderRedirectUrl ? (
+                <>
+                  <div className="space-y-1">
+                    <h1 className="font-display font-bold text-lg text-slate-900">
+                      Mengarahkan ke Online Store
+                    </h1>
+                    <p className="text-xs text-slate-500 break-all">
+                      {safeOrderRedirectUrl}
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+                    <a
+                      href={safeOrderRedirectUrl}
+                      rel="noopener noreferrer"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-cmyk-magenta hover:bg-cmyk-magenta-hover transition-colors"
+                    >
+                      <span>Lanjutkan ke Store</span>
+                      <LucideIcon name="ExternalLink" size={14} />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => handleNavigate("home")}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
+                    >
+                      <span>Kembali ke Beranda</span>
+                    </button>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          </section>
         )}
 
         {currentRoute === "articles" && (
@@ -299,6 +378,7 @@ export default function App() {
         {currentRoute === "track" && (
           <OrderTrackingPage
             tenantSlug={tenantSlug}
+            siteSettings={landingData.settings}
             onNavigate={handleNavigate}
           />
         )}

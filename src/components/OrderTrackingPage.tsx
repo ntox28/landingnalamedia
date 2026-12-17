@@ -1,15 +1,18 @@
 import { useState, useEffect, type FormEvent } from "react";
 import type {
   AppRoute,
+  LandingSiteSettings,
   TrackOrderSuccessResponse,
   TrackOrderItem,
 } from "../types";
+import { DEFAULT_SITE_SETTINGS, isUuidIdentifier } from "../lib/cms";
 import { isSupabaseConfigured, trackPublicOrder } from "../lib/supabase";
 import LucideIcon from "./LucideIcon";
 import OrderGuideModal from "./OrderGuideModal";
 
 interface OrderTrackingPageProps {
   tenantSlug?: string | null;
+  siteSettings?: LandingSiteSettings;
   onNavigate: (route: AppRoute, hash?: string, tenantSlug?: string | null) => void;
 }
 
@@ -133,9 +136,15 @@ function formatDimension(item: TrackOrderItem): string | null {
 
 export default function OrderTrackingPage({
   tenantSlug = null,
+  siteSettings = DEFAULT_SITE_SETTINGS,
   onNavigate,
 }: OrderTrackingPageProps) {
-  const isDirectTenantMode = Boolean(tenantSlug && tenantSlug.trim().length > 0);
+  const isTenantLockedMode = siteSettings.tracking_scope_mode !== "all_tenants";
+  const lockedTenantIdentifier = (
+    siteSettings.tracking_tenant_identifier || ""
+  ).trim();
+  const isDirectTenantMode =
+    !isTenantLockedMode && Boolean(tenantSlug && tenantSlug.trim().length > 0);
 
   const [storeIdentifier, setStoreIdentifier] = useState<string>(
     tenantSlug ? tenantSlug.trim() : ""
@@ -151,15 +160,21 @@ export default function OrderTrackingPage({
   const [logoError, setLogoError] = useState<boolean>(false);
   const [guideModalOpen, setGuideModalOpen] = useState<boolean>(false);
 
-  // Sync store identifier when switching between /cek-order and /track/:tenantSlug
+  // Sync store identifier when switching routes or CMS scope mode
   useEffect(() => {
-    setStoreIdentifier(tenantSlug ? tenantSlug.trim() : "");
+    setStoreIdentifier(
+      isTenantLockedMode
+        ? lockedTenantIdentifier
+        : tenantSlug
+        ? tenantSlug.trim()
+        : ""
+    );
     setResult(null);
     setValidationError(null);
     setNotFoundMessage(null);
     setSystemError(null);
     setLogoError(false);
-  }, [tenantSlug]);
+  }, [tenantSlug, isTenantLockedMode, lockedTenantIdentifier]);
 
   const handlePhoneLast4Change = (raw: string) => {
     const digitsOnly = raw.replace(/\D/g, "").slice(0, 4);
@@ -168,6 +183,7 @@ export default function OrderTrackingPage({
   };
 
   const handleSwitchStore = () => {
+    if (isTenantLockedMode) return;
     setResult(null);
     setNotFoundMessage(null);
     setValidationError(null);
@@ -192,11 +208,20 @@ export default function OrderTrackingPage({
     setNotFoundMessage(null);
     setSystemError(null);
 
-    const targetStore = (isDirectTenantMode ? tenantSlug || "" : storeIdentifier).trim();
+    const targetStore = isTenantLockedMode
+      ? lockedTenantIdentifier
+      : (isDirectTenantMode ? tenantSlug || "" : storeIdentifier).trim();
     const cleanInvoice = invoiceNumber.trim();
     const cleanPhone4 = phoneLast4.replace(/\D/g, "").slice(0, 4);
 
-    if (targetStore.length < 2 || targetStore.length > 120) {
+    if (isTenantLockedMode && targetStore.length < 2) {
+      setValidationError(
+        "Pengaturan tenant tujuan pelacakan belum dikonfigurasi pada Dashboard CMS."
+      );
+      return;
+    }
+
+    if (!isTenantLockedMode && (targetStore.length < 2 || targetStore.length > 120)) {
       setValidationError(
         "Mohon isi kode/slug toko atau nama toko percetakan (minimal 2 karakter)."
       );
@@ -224,6 +249,7 @@ export default function OrderTrackingPage({
       storeIdentifier: targetStore,
       invoiceNumber: cleanInvoice,
       phoneLast4: cleanPhone4,
+      tenantLockedMode: isTenantLockedMode,
     });
 
     setLoading(false);
@@ -255,8 +281,10 @@ export default function OrderTrackingPage({
           ? data.message
           : null;
       setNotFoundMessage(
-        serverMsg ||
-          "Order tidak ditemukan. Periksa kembali kode/nama toko, nomor nota, dan 4 digit terakhir nomor HP Anda."
+        isTenantLockedMode
+          ? "Order tidak ditemukan. Periksa kembali nomor nota dan 4 digit terakhir nomor HP pelanggan yang terdaftar di Nala Media."
+          : serverMsg ||
+              "Order tidak ditemukan. Periksa kembali kode/nama toko, nomor nota, dan 4 digit terakhir nomor HP Anda."
       );
     }
   };
@@ -339,8 +367,29 @@ export default function OrderTrackingPage({
 
         {/* Main Lookup Card */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-8">
-          {/* Direct Tenant Banner when accessed via /track/:tenantSlug */}
-          {isDirectTenantMode && tenantSlug && (
+          {/* Locked Tenant Banner (mode tenant_only dari CMS) */}
+          {isTenantLockedMode && (
+            <div className="mb-5 pb-4 border-b border-slate-100 flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+                <LucideIcon name="Store" size={18} className="text-cmyk-cyan" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] text-slate-500">
+                  Pelacakan Resmi Pesanan Cetak
+                </div>
+                <div className="font-display font-bold text-sm sm:text-base text-slate-900 truncate">
+                  {result?.store.name ||
+                    (lockedTenantIdentifier &&
+                    !isUuidIdentifier(lockedTenantIdentifier)
+                      ? formatSlugTitle(lockedTenantIdentifier)
+                      : "Nala Media Digital Printing")}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Direct Tenant Banner when accessed via /track/:tenantSlug (mode all_tenants) */}
+          {!isTenantLockedMode && isDirectTenantMode && tenantSlug && (
             <div className="mb-6 pb-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3.5 min-w-0">
                 <div className="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
@@ -370,13 +419,9 @@ export default function OrderTrackingPage({
           )}
 
           <form onSubmit={handleSubmit} noValidate className="space-y-5">
-            <div
-              className={`grid grid-cols-1 gap-5 ${
-                isDirectTenantMode ? "md:grid-cols-12" : "md:grid-cols-12"
-              }`}
-            >
-              {/* Store Identifier Field (only shown on /cek-order) */}
-              {!isDirectTenantMode && (
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+              {/* Store Identifier Field (only shown on /cek-order in all_tenants mode) */}
+              {!isTenantLockedMode && !isDirectTenantMode && (
                 <div className="md:col-span-12">
                   <label
                     htmlFor="track-store-identifier"
@@ -984,6 +1029,7 @@ export default function OrderTrackingPage({
       <OrderGuideModal
         isOpen={guideModalOpen}
         onClose={() => setGuideModalOpen(false)}
+        isTenantLockedMode={isTenantLockedMode}
       />
     </div>
   );

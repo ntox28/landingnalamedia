@@ -7,6 +7,7 @@ import type {
   LandingTestimonial,
   OnlineOrderPricingCategory,
   ProductOrderConfig,
+  TrackingScopeMode,
 } from "../types";
 import heroDefaultImg from "../assets/images/Hero_Nala.png";
 import stickerDefaultImg from "../assets/images/nala_stickers_labels_1784167983123.jpg";
@@ -148,6 +149,263 @@ export function serializeProductOrderConfig(
   return cleanText ? `${cleanText}\n${marker}` : marker;
 }
 
+const ORDER_REDIRECT_MARKER_START = "<!--NALA_ORDER_REDIRECT:";
+const ORDER_REDIRECT_MARKER_END = "-->";
+const ORDER_REDIRECT_REGEX = /<!--NALA_ORDER_REDIRECT:([\s\S]*?)-->/g;
+
+const TRACKING_SCOPE_MARKER_START = "<!--NALA_TRACKING_SCOPE:";
+const TRACKING_SCOPE_MARKER_END = "-->";
+const TRACKING_SCOPE_REGEX = /<!--NALA_TRACKING_SCOPE:([\s\S]*?)-->/g;
+
+export const DEFAULT_TRACKING_SCOPE_MODE: TrackingScopeMode = "tenant_only";
+export const DEFAULT_TRACKING_TENANT_IDENTIFIER = "nala-media-digital-printing";
+
+export function isUuidIdentifier(value: string | null | undefined): boolean {
+  const clean = (value || "").trim();
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    clean
+  );
+}
+
+export function sanitizeTrackingTenantIdentifier(
+  raw: string | null | undefined
+): string {
+  if (typeof raw !== "string") return "";
+  return raw
+    .replace(/<!--|-->/g, "")
+    .replace(/[<>]/g, "")
+    .replace(/[\u0000-\u001F\u007F]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+}
+
+function isDisallowedRedirectHostname(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase().replace(/\.$/, "");
+  if (!host) return true;
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "[::1]" ||
+    host === "::1"
+  ) {
+    return true;
+  }
+
+  // Blokir alamat IPv4 lokal / privat / link-local
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4Match) {
+    const a = Number(ipv4Match[1]);
+    const b = Number(ipv4Match[2]);
+    const c = Number(ipv4Match[3]);
+    const d = Number(ipv4Match[4]);
+    if (a > 255 || b > 255 || c > 255 || d > 255) return true;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    return false;
+  }
+
+  // Host domain publik wajib memiliki TLD (minimal 1 titik, bukan IPv6 mentah)
+  if (host.includes(":") || !host.includes(".")) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Validasi ketat URL redirect eksternal untuk rute `/order`.
+ * HANYA mengizinkan protokol `https://` ke host publik yang valid.
+ */
+export function sanitizeHttpsRedirectUrl(
+  rawUrl: string | null | undefined
+): string {
+  const trimmed = (rawUrl || "").trim();
+  if (!trimmed || trimmed.length > 1000) return "";
+  if (/[\u0000-\u001F\u007F\s]/.test(trimmed)) return "";
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return "";
+    if (parsed.username || parsed.password) return "";
+    if (isDisallowedRedirectHostname(parsed.hostname)) return "";
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Mencegah redirect loop bila URL redirect mengarah balik ke `/order` pada domain yang sama.
+ */
+export function isSelfOrderRedirectUrl(rawUrl: string | null | undefined): boolean {
+  const safe = sanitizeHttpsRedirectUrl(rawUrl);
+  if (!safe || typeof window === "undefined") return false;
+  try {
+    const parsed = new URL(safe);
+    const currentOrigin = window.location.origin;
+    const normalizedPath = parsed.pathname.replace(/\/+$/, "") || "/";
+    return parsed.origin === currentOrigin && normalizedPath === "/order";
+  } catch {
+    return false;
+  }
+}
+
+export interface HeroBadgeSubtitleMeta {
+  cleanBadgeSubtitle: string;
+  orderRedirectUrl: string;
+  trackingScopeMode: TrackingScopeMode;
+  trackingTenantIdentifier: string;
+  hasExplicitTrackingScope: boolean;
+}
+
+/**
+ * Memisahkan teks bersih `hero_badge_subtitle` dengan metadata CMS
+ * (`NALA_ORDER_REDIRECT` & `NALA_TRACKING_SCOPE`) agar tidak memerlukan
+ * perubahan skema tabel `landing_site_settings` di Supabase.
+ */
+export function parseHeroBadgeSubtitleMeta(
+  rawHeroBadgeSubtitle: string | null | undefined
+): HeroBadgeSubtitleMeta {
+  const raw =
+    typeof rawHeroBadgeSubtitle === "string" ? rawHeroBadgeSubtitle : "";
+
+  let extractedOrderUrl = "";
+  if (raw.includes(ORDER_REDIRECT_MARKER_START)) {
+    let match: RegExpExecArray | null = null;
+    const matcher = new RegExp(ORDER_REDIRECT_REGEX.source, "g");
+    while ((match = matcher.exec(raw)) !== null) {
+      const payload = match[1]?.trim();
+      if (!payload) continue;
+      try {
+        const obj = JSON.parse(payload) as { url?: unknown };
+        if (obj && typeof obj.url === "string") {
+          extractedOrderUrl = sanitizeHttpsRedirectUrl(obj.url);
+        }
+      } catch {
+        // Abaikan payload rusak
+      }
+    }
+  }
+
+  let trackingScopeMode: TrackingScopeMode = DEFAULT_TRACKING_SCOPE_MODE;
+  let trackingTenantIdentifier = DEFAULT_TRACKING_TENANT_IDENTIFIER;
+  let hasExplicitTrackingScope = false;
+
+  if (raw.includes(TRACKING_SCOPE_MARKER_START)) {
+    let match: RegExpExecArray | null = null;
+    const matcher = new RegExp(TRACKING_SCOPE_REGEX.source, "g");
+    while ((match = matcher.exec(raw)) !== null) {
+      const payload = match[1]?.trim();
+      if (!payload) continue;
+      try {
+        const obj = JSON.parse(payload) as {
+          mode?: unknown;
+          tenant?: unknown;
+        };
+        if (obj && typeof obj === "object") {
+          hasExplicitTrackingScope = true;
+          trackingScopeMode =
+            obj.mode === "all_tenants" ? "all_tenants" : "tenant_only";
+          trackingTenantIdentifier =
+            typeof obj.tenant === "string"
+              ? sanitizeTrackingTenantIdentifier(obj.tenant)
+              : "";
+        }
+      } catch {
+        // Fail-closed jika metadata rusak
+        hasExplicitTrackingScope = true;
+        trackingScopeMode = "tenant_only";
+        trackingTenantIdentifier = "";
+      }
+    }
+  }
+
+  const cleanBadgeSubtitle = raw
+    .replace(ORDER_REDIRECT_REGEX, "")
+    .replace(TRACKING_SCOPE_REGEX, "")
+    .trim();
+
+  return {
+    cleanBadgeSubtitle,
+    orderRedirectUrl: extractedOrderUrl,
+    trackingScopeMode,
+    trackingTenantIdentifier,
+    hasExplicitTrackingScope,
+  };
+}
+
+export function parseHeroBadgeSubtitleWithOrderRedirect(
+  rawHeroBadgeSubtitle: string | null | undefined
+): {
+  cleanBadgeSubtitle: string;
+  orderRedirectUrl: string;
+} {
+  const parsed = parseHeroBadgeSubtitleMeta(rawHeroBadgeSubtitle);
+  return {
+    cleanBadgeSubtitle: parsed.cleanBadgeSubtitle,
+    orderRedirectUrl: parsed.orderRedirectUrl,
+  };
+}
+
+export function serializeHeroBadgeSubtitleMeta(
+  cleanBadgeSubtitle: string,
+  meta: {
+    orderRedirectUrl?: string | null;
+    trackingScopeMode: TrackingScopeMode;
+    trackingTenantIdentifier?: string | null;
+  }
+): string {
+  const cleanText = cleanBadgeSubtitle
+    .replace(ORDER_REDIRECT_REGEX, "")
+    .replace(TRACKING_SCOPE_REGEX, "")
+    .trim();
+
+  const parts: string[] = [];
+  if (cleanText) {
+    parts.push(cleanText);
+  }
+
+  const safeUrl = sanitizeHttpsRedirectUrl(meta.orderRedirectUrl);
+  if (safeUrl) {
+    parts.push(
+      `${ORDER_REDIRECT_MARKER_START}${JSON.stringify({
+        url: safeUrl,
+      })}${ORDER_REDIRECT_MARKER_END}`
+    );
+  }
+
+  const normalizedMode: TrackingScopeMode =
+    meta.trackingScopeMode === "all_tenants" ? "all_tenants" : "tenant_only";
+  const normalizedTenant = sanitizeTrackingTenantIdentifier(
+    meta.trackingTenantIdentifier
+  );
+
+  parts.push(
+    `${TRACKING_SCOPE_MARKER_START}${JSON.stringify({
+      mode: normalizedMode,
+      tenant: normalizedTenant,
+    })}${TRACKING_SCOPE_MARKER_END}`
+  );
+
+  return parts.join("\n");
+}
+
+export function serializeHeroBadgeSubtitleWithOrderRedirect(
+  cleanBadgeSubtitle: string,
+  orderRedirectUrl: string | null | undefined
+): string {
+  return serializeHeroBadgeSubtitleMeta(cleanBadgeSubtitle, {
+    orderRedirectUrl,
+    trackingScopeMode: DEFAULT_TRACKING_SCOPE_MODE,
+    trackingTenantIdentifier: DEFAULT_TRACKING_TENANT_IDENTIFIER,
+  });
+}
+
 export const DEFAULT_SITE_SETTINGS: LandingSiteSettings = {
   id: "default",
   hero_eyebrow: "Pusat Digital Printing & Percetakan Karanganyar",
@@ -165,6 +423,9 @@ export const DEFAULT_SITE_SETTINGS: LandingSiteSettings = {
   whatsapp_number: "6281398727722",
   contact_email: "nalamedia.kra@gmail.com",
   maps_url: "https://maps.app.goo.gl/KfAzzaKbonuJsxMT9",
+  order_redirect_url: "",
+  tracking_scope_mode: DEFAULT_TRACKING_SCOPE_MODE,
+  tracking_tenant_identifier: DEFAULT_TRACKING_TENANT_IDENTIFIER,
 };
 
 export const FALLBACK_ARTICLES: LandingArticle[] = [
@@ -351,6 +612,20 @@ export function mergeSiteSettings(
   const str = (val: unknown, fallback: string) =>
     typeof val === "string" && val.trim().length > 0 ? val.trim() : fallback;
 
+  const parsedBadge = parseHeroBadgeSubtitleMeta(raw.hero_badge_subtitle);
+  const resolvedOrderRedirectUrl =
+    sanitizeHttpsRedirectUrl(raw.order_redirect_url) ||
+    parsedBadge.orderRedirectUrl;
+  const resolvedTrackingMode: TrackingScopeMode =
+    raw.tracking_scope_mode === "all_tenants" ||
+    raw.tracking_scope_mode === "tenant_only"
+      ? raw.tracking_scope_mode
+      : parsedBadge.trackingScopeMode;
+  const resolvedTrackingTenant =
+    typeof raw.tracking_tenant_identifier === "string"
+      ? sanitizeTrackingTenantIdentifier(raw.tracking_tenant_identifier)
+      : parsedBadge.trackingTenantIdentifier;
+
   return {
     id: "default",
     hero_eyebrow: str(raw.hero_eyebrow, DEFAULT_SITE_SETTINGS.hero_eyebrow),
@@ -364,7 +639,7 @@ export function mergeSiteSettings(
       DEFAULT_SITE_SETTINGS.hero_badge_title
     ),
     hero_badge_subtitle: str(
-      raw.hero_badge_subtitle,
+      parsedBadge.cleanBadgeSubtitle,
       DEFAULT_SITE_SETTINGS.hero_badge_subtitle
     ),
     workshop_address: str(
@@ -381,6 +656,9 @@ export function mergeSiteSettings(
     ),
     contact_email: str(raw.contact_email, DEFAULT_SITE_SETTINGS.contact_email),
     maps_url: sanitizeHttpUrl(raw.maps_url, DEFAULT_SITE_SETTINGS.maps_url),
+    order_redirect_url: resolvedOrderRedirectUrl,
+    tracking_scope_mode: resolvedTrackingMode,
+    tracking_tenant_identifier: resolvedTrackingTenant,
   };
 }
 

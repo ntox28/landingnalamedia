@@ -56,6 +56,8 @@ export interface DeveloperCmsAccess {
   role: string;
 }
 
+export type TrackingScopeMode = "tenant_only" | "all_tenants";
+
 export interface LandingSiteSettings {
   id: string;
   hero_eyebrow: string;
@@ -70,6 +72,9 @@ export interface LandingSiteSettings {
   whatsapp_number: string;
   contact_email: string;
   maps_url: string;
+  order_redirect_url: string;
+  tracking_scope_mode: TrackingScopeMode;
+  tracking_tenant_identifier: string;
 }
 
 export interface LandingProduct {

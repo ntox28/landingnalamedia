@@ -29,10 +29,12 @@ export interface TrackOrderParams {
   storeIdentifier: string;
   invoiceNumber: string;
   phoneLast4: string;
+  tenantLockedMode?: boolean;
 }
 
 /**
- * Memanggil RPC `public_track_order` secara read-only tanpa query tabel langsung.
+ * Memanggil RPC `public_landing_track_order` secara read-only tanpa query tabel langsung.
+ * Apabila migrasi `stage3_30` belum dijalankan di Supabase, otomatis fallback ke `public_track_order`.
  */
 export async function trackPublicOrder(
   params: TrackOrderParams
@@ -49,12 +51,26 @@ export async function trackPublicOrder(
   const p_invoice_number = params.invoiceNumber.trim();
   const p_phone_last4 = params.phoneLast4.replace(/\D/g, "").slice(0, 4);
 
-  if (p_store_identifier.length < 2 || p_store_identifier.length > 120) {
+  if (
+    !params.tenantLockedMode &&
+    (p_store_identifier.length < 2 || p_store_identifier.length > 120)
+  ) {
     return {
       data: {
         found: false,
         code: "INVALID_INPUT",
         message: "Kode atau nama toko harus terdiri dari 2 sampai 120 karakter.",
+      },
+      errorMessage: null,
+    };
+  }
+
+  if (p_store_identifier.length > 120) {
+    return {
+      data: {
+        found: false,
+        code: "INVALID_INPUT",
+        message: "Identitas toko maksimal 120 karakter.",
       },
       errorMessage: null,
     };
@@ -83,11 +99,29 @@ export async function trackPublicOrder(
   }
 
   try {
-    const { data, error } = await supabase.rpc("public_track_order", {
+    let { data, error } = await supabase.rpc("public_landing_track_order", {
       p_store_identifier,
       p_invoice_number,
       p_phone_last4,
     });
+
+    // Fallback aman bila migrasi stage3_30 belum sempat dijalankan di Supabase
+    if (
+      error &&
+      (error.code === "PGRST202" ||
+        error.code === "42883" ||
+        (error.message || "").includes("public_landing_track_order"))
+    ) {
+      if (p_store_identifier.length >= 2) {
+        const fallbackRes = await supabase.rpc("public_track_order", {
+          p_store_identifier,
+          p_invoice_number,
+          p_phone_last4,
+        });
+        data = fallbackRes.data;
+        error = fallbackRes.error;
+      }
+    }
 
     if (error) {
       return {
@@ -118,6 +152,13 @@ export async function trackPublicOrder(
 }
 
 let cachedTickerPromise: Promise<LiveOrderTickerItem[]> | null = null;
+
+/**
+ * Mengosongkan cache Live Order Ticker (dipanggil saat pengaturan CMS diperbarui).
+ */
+export function invalidateLatestOrderTickerCache(): void {
+  cachedTickerPromise = null;
+}
 
 /**
  * Memanggil RPC `public_latest_order_ticker` tepat 1 kali per page load
